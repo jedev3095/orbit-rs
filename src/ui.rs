@@ -41,6 +41,8 @@ const FILL_GAP_MS: u64 = 250;
 const SUBMIT_GAP_MS: u64 = 200;
 const MAX_SECRETS: usize = 4;
 const CLIPBOARD_CLEAR_SECS: u64 = 30;
+const PROFILE_DELETE_TRIES: u32 = 40;
+const PROFILE_DELETE_GAP_MS: u64 = 250;
 const DARK_TITLE: u32 = 20;
 const SIGN_IN_URL: &str = "https://www.roblox.com/login";
 const HOME_URL: &str = "https://www.roblox.com/home";
@@ -367,6 +369,32 @@ fn bounds(window: &Window) -> (Rect, Rect) {
     (top, body)
 }
 
+/// WebView2 releases a profile folder a moment after its last view closes, so
+/// a locked folder is retried. Returns the folders that still could not go.
+async fn delete_profiles(mut left: Vec<PathBuf>, attempts: u32) -> Vec<PathBuf> {
+    for attempt in 0..attempts {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(PROFILE_DELETE_GAP_MS)).await;
+        }
+        left.retain(|dir| match std::fs::remove_dir_all(dir) {
+            Ok(()) => false,
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        });
+        if left.is_empty() {
+            break;
+        }
+    }
+    left
+}
+
+fn leftover_message(left: &[PathBuf]) -> String {
+    let paths: Vec<String> = left.iter().map(|p| p.display().to_string()).collect();
+    format!(
+        "The accounts were removed, but Orbit could not delete some of their browser data, which may still contain a Roblox session. Close Orbit, then delete: {}",
+        paths.join(", ")
+    )
+}
+
 fn pick_file(title: &str, filter: &str, exts: &[&str]) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(title)
@@ -549,6 +577,65 @@ impl Shell {
             Kind::Quick { cancel, .. } => cancel.cancel(),
             _ => {}
         }
+    }
+
+    fn remove_accounts(&mut self, wid: WindowId, id: String, p: Value) {
+        let removed =
+            crate::app::ids(&p).and_then(|ids| self.app.remove_accounts(&ids).map(|()| ids));
+        let ids = match removed {
+            Ok(ids) => ids,
+            Err(e) => return self.reply(wid, &id, Err(e)),
+        };
+        self.close_account_windows(&ids);
+        let profiles = self.session_profiles(&ids);
+        let app = self.app.clone();
+        self.async_reply(wid, id, async move {
+            let left = delete_profiles(profiles, PROFILE_DELETE_TRIES).await;
+            if left.is_empty() {
+                return Ok(Value::Null);
+            }
+            let message = leftover_message(&left);
+            app.log(&message, "error");
+            Err(message)
+        });
+    }
+
+    fn close_account_windows(&mut self, ids: &[Uuid]) {
+        let owned: Vec<WindowId> = self
+            .wins
+            .iter()
+            .filter(|(_, w)| {
+                matches!(&w.kind, Kind::Browser(b) if b.account.is_some_and(|a| ids.contains(&a)))
+            })
+            .map(|(wid, _)| *wid)
+            .collect();
+        for wid in owned {
+            self.close_window(wid);
+        }
+    }
+
+    /// Every profile that can hold a removed account's session. Accounts added
+    /// through the browser sign in using the shared `sign-in-new` profile, so
+    /// that goes too, unless an Add account window is using it right now.
+    fn session_profiles(&self, ids: &[Uuid]) -> Vec<PathBuf> {
+        let root = self.app.dir.join("Browsers");
+        let mut dirs: Vec<PathBuf> = ids
+            .iter()
+            .flat_map(|id| {
+                let id = id.simple();
+                [
+                    root.join(id.to_string()),
+                    root.join(format!("sign-in-{id}")),
+                ]
+            })
+            .collect();
+        let adding = self
+            .find_where(|k| matches!(k, Kind::Browser(b) if b.account.is_none()))
+            .is_some();
+        if !adding {
+            dirs.push(root.join("sign-in-new"));
+        }
+        dirs
     }
 
     pub fn is_main(&self, wid: WindowId) -> bool {
@@ -1485,6 +1572,7 @@ impl Shell {
                 .and_then(|s| Uuid::parse_str(s).ok())
         };
         match action.as_str() {
+            "remove" => self.remove_accounts(wid, id, p),
             "refreshExpired" => {
                 let r = if app.demo {
                     Ok(())
@@ -2501,6 +2589,127 @@ mod browser_tests {
         drop(other);
         drop(other_context);
         shell.close_window(wid);
+    }
+
+    fn pump(
+        events: &mut tao::event_loop::EventLoop<UserEvent>,
+        shell: &mut Shell,
+        owner: WindowId,
+        limit: Duration,
+    ) -> Option<Value> {
+        use tao::event::Event;
+        use tao::event_loop::ControlFlow;
+        use tao::platform::run_return::EventLoopExtRunReturn;
+        let deadline = std::time::Instant::now() + limit;
+        let mut reply = None;
+        events.run_return(|event, target, flow| {
+            let tick = std::time::Instant::now() + Duration::from_millis(50);
+            *flow = ControlFlow::WaitUntil(tick);
+            match event {
+                Event::UserEvent(UserEvent::Post(wid, json)) if wid == owner => {
+                    reply = serde_json::from_str(&json).ok();
+                }
+                Event::UserEvent(event) => shell.handle(target, event),
+                _ => {}
+            }
+            if reply.is_some() || std::time::Instant::now() >= deadline {
+                *flow = ControlFlow::Exit;
+            }
+        });
+        reply
+    }
+
+    #[test]
+    fn removing_an_account_closes_its_browser_and_deletes_its_session_data() {
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        let mut builder = tao::event_loop::EventLoopBuilder::<UserEvent>::with_user_event();
+        builder.with_any_thread(true);
+        let mut events = builder.build();
+        let proxy = events.create_proxy();
+        let hidden = || WindowBuilder::new().with_visible(false);
+        let owner = hidden().build(&events).unwrap();
+        let window = hidden().build(&events).unwrap();
+        let wid = window.id();
+        let dir = std::env::temp_dir().join(format!("orbit-remove-test-{}", Uuid::new_v4()));
+        let account = Account {
+            user_id: 42,
+            username: "fictional".into(),
+            ..Default::default()
+        };
+        let id = account.id;
+        let mut vault = crate::vault::Vault::new(&dir);
+        vault
+            .change(|data| {
+                data.accounts.push(account);
+                Ok(())
+            })
+            .unwrap();
+        let profiles = dir.join("Browsers");
+        let profile = profiles.join(id.simple().to_string());
+        let added_through = profiles.join("sign-in-new");
+        std::fs::create_dir_all(&added_through).unwrap();
+        std::fs::write(added_through.join("leftover"), "fictional").unwrap();
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _guard = runtime.enter();
+        let app = App::new(vault, proxy.clone(), true);
+        let mut shell = Shell::new(app.clone(), runtime.handle().clone(), proxy.clone());
+        let mut context = WebContext::new(Some(profile.clone()));
+        let site = browser_view(&mut context, &window, wid, 1, true, proxy).unwrap();
+        install_browser_session(&site, "fictional-removal-session-1234567890").unwrap();
+        let mut open = browser();
+        open.account = Some(id);
+        shell.wins.insert(
+            wid,
+            Win {
+                views: vec![site],
+                _ctx: vec![context],
+                window,
+                kind: Kind::Browser(open),
+            },
+        );
+        pump(&mut events, &mut shell, owner.id(), Duration::from_secs(2));
+        assert!(profile.exists(), "the open browser has a profile on disk");
+
+        shell.main_ipc(
+            &events,
+            owner.id(),
+            "1".into(),
+            "remove".into(),
+            json!({ "ids": [id] }),
+        );
+        let reply = pump(&mut events, &mut shell, owner.id(), Duration::from_secs(30));
+        let window_closed = !shell.wins.contains_key(&wid);
+        let profile_deleted = !profile.exists();
+        let added_through_deleted = !added_through.exists();
+        shell.wins.clear();
+
+        assert!(app.find(id).is_err(), "the account left the vault");
+        assert!(window_closed, "its browser window was closed");
+        assert!(profile_deleted, "its browser profile was deleted");
+        assert!(added_through_deleted, "the add-account profile was deleted");
+        assert_eq!(reply.unwrap()["ok"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_profile_that_stays_locked_is_reported() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("orbit-locked-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .share_mode(0)
+            .open(dir.join("Cookies"))
+            .unwrap();
+        let left = delete_profiles(vec![dir.clone()], 2).await;
+        assert_eq!(left, [dir.clone()]);
+        assert!(leftover_message(&left).contains("could not delete"));
+        drop(held);
+        assert!(delete_profiles(vec![dir.clone()], 2).await.is_empty());
+        assert!(!dir.exists());
     }
 
     #[test]

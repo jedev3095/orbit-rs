@@ -497,39 +497,6 @@ impl App {
                 self.info(&format!("Updated @{username}."));
                 Ok(Value::Null)
             }
-            "remove" => {
-                let ids = ids(p)?;
-                {
-                    let mut g = self.lock();
-                    g.vault.change(|data| {
-                        if ids
-                            .iter()
-                            .any(|id| !data.accounts.iter().any(|a| a.id == *id))
-                        {
-                            return Err("Account not found.".into());
-                        }
-                        data.accounts.retain(|a| !ids.contains(&a.id));
-                        Ok(())
-                    })?;
-                    for id in &ids {
-                        if let Some(token) = g.relaunch.remove(id) {
-                            token.cancel();
-                        }
-                    }
-                }
-                for id in &ids {
-                    let _ = std::fs::remove_dir_all(
-                        self.dir.join("Browsers").join(id.simple().to_string()),
-                    );
-                    let _ = std::fs::remove_dir_all(
-                        self.dir
-                            .join("Browsers")
-                            .join(format!("sign-in-{}", id.simple())),
-                    );
-                }
-                self.info("Removed selected accounts and their browser profiles from Orbit.");
-                Ok(Value::Null)
-            }
             "refresh" => {
                 self.require_live()?;
                 let mut names = HashMap::new();
@@ -720,6 +687,31 @@ impl App {
             }
             _ => Err("Unknown command.".into()),
         }
+    }
+
+    /// Removes accounts from the vault. Their browser windows and profiles
+    /// belong to the UI host, which cleans them up after this succeeds.
+    pub fn remove_accounts(&self, ids: &[Uuid]) -> Res<()> {
+        {
+            let mut g = self.lock();
+            g.vault.change(|data| {
+                if ids
+                    .iter()
+                    .any(|id| !data.accounts.iter().any(|a| a.id == *id))
+                {
+                    return Err("Account not found.".into());
+                }
+                data.accounts.retain(|a| !ids.contains(&a.id));
+                Ok(())
+            })?;
+            for id in ids {
+                if let Some(token) = g.relaunch.remove(id) {
+                    token.cancel();
+                }
+            }
+        }
+        self.info("Removed selected accounts from Orbit.");
+        Ok(())
     }
 
     pub fn cancel_relaunch(&self, id: Uuid) {
