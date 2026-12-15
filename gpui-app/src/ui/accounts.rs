@@ -1,6 +1,6 @@
 //! Accounts page: launch sidebar, group list and the account table.
 use super::*;
-use crate::{models::Account, store::Sort};
+use crate::state::{Account, Sort};
 use std::{ops::Range, rc::Rc};
 
 const MODES: [&str; 3] = ["Public experience", "Private server", "Follow a user"];
@@ -49,7 +49,7 @@ fn last_used(a: &Account) -> String {
 
 impl Dashboard {
     pub(super) fn display_name(&self, a: &Account) -> String {
-        if self.store.data().settings.hide_usernames {
+        if self.data.settings.hide_usernames {
             let id = a.user_id.to_string();
             format!("Account {}", &id[id.len().saturating_sub(4)..])
         } else if a.display_name.is_empty() {
@@ -60,7 +60,7 @@ impl Dashboard {
     }
 
     pub(super) fn handle(&self, a: &Account) -> String {
-        if self.store.data().settings.hide_usernames {
+        if self.data.settings.hide_usernames {
             "Username hidden".into()
         } else {
             format!("@{}", a.username)
@@ -85,7 +85,8 @@ impl Dashboard {
             .p(px(16.))
             .child(self.launch_controls(cx))
             .child(div().mt(px(20.)).h(px(1.)).flex_shrink_0().bg(rgb(BORDER)))
-            .child(self.groups_section(cx));
+            .child(self.groups_section(cx))
+            .children(self.recent_places(cx));
         let caption = row()
             .h(px(42.))
             .flex_shrink_0()
@@ -105,7 +106,7 @@ impl Dashboard {
     }
 
     fn launch_controls(&self, cx: &mut Context<Self>) -> Div {
-        let count = self.store.selected.len();
+        let count = self.view.selected.len();
         let label = if count > 0 {
             format!("Launch ({count})")
         } else {
@@ -116,7 +117,7 @@ impl Dashboard {
             1 => "1 account selected".to_owned(),
             n => format!("{n} accounts selected"),
         };
-        let delay = self.store.data().settings.launch_delay;
+        let delay = self.data.settings.launch_delay;
         col()
             .flex_shrink_0()
             .child(strong("Launch", 13., 0xd7d9de))
@@ -126,8 +127,17 @@ impl Dashboard {
                 button("launch", label, Some("play"), Tone::Primary(self.accent()))
                     .h(px(36.))
                     .mt(px(8.))
-                    .on_click(self.unavailable(cx)),
+                    .on_click(cx.listener(|this, _, _, cx| this.launch(cx))),
             )
+            .when(self.data.launching, |el| {
+                let stop = Some("stop");
+                let cancel = button("cancel-launch", "Cancel queued launches", stop, Tone::Plain);
+                el.child(
+                    cancel
+                        .mt(px(8.))
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel_launch(cx))),
+                )
+            })
             .child(text(format!("{note} · {delay}s delay"), 12., MUTED).mt(px(9.)))
     }
 
@@ -160,7 +170,7 @@ impl Dashboard {
     }
 
     fn groups_section(&self, cx: &mut Context<Self>) -> Div {
-        let names = crate::groups::names(self.store.data());
+        let names = self.data.group_names();
         let all = if names.is_empty() {
             "No group"
         } else {
@@ -198,8 +208,8 @@ impl Dashboard {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let accent = self.accent();
-        let active = self.store.group == value;
-        let accounts = &self.store.data().accounts;
+        let active = self.view.group == value;
+        let accounts = &self.data.accounts;
         let count = accounts
             .iter()
             .filter(|a| value.is_empty() || a.group == value)
@@ -219,24 +229,100 @@ impl Dashboard {
             .child(text(label, 12., ink).flex_1().min_w_0().truncate())
             .child(text(count.to_string(), 12., ink))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.store.group = value.clone();
+                this.view.group = value.clone();
                 cx.notify();
             }))
     }
 
+    fn online(&self) -> usize {
+        self.data.accounts.iter().filter(|a| a.online()).count()
+    }
+
+    fn recent_places(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.data.games.is_empty() {
+            return None;
+        }
+        let links = self.data.games.iter().take(3).map(|game| {
+            let place = game.place_id;
+            row()
+                .id(("recent", place as usize))
+                .h(px(28.))
+                .gap(px(8.))
+                .cursor_pointer()
+                .child(
+                    text(game.name.clone(), 12., MUTED)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
+                .child(icon("arrow", 13., MUTED))
+                .on_click(cx.listener(move |this, _, w, cx| this.use_place(place, "", w, cx)))
+        });
+        let section = col()
+            .flex_shrink_0()
+            .mt(px(20.))
+            .pt(px(14.))
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .child(strong("Recent places", 13., 0xd7d9de).mb(px(8.)));
+        Some(section.children(links.collect::<Vec<_>>()))
+    }
+
+    fn refresh_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let run = &self.data.session_refresh;
+        if run.total == 0 && !run.running {
+            return None;
+        }
+        let current = run.current_account_id.and_then(|id| self.data.account(id));
+        let title = match current {
+            Some(a) => format!("{} · {}", run.phase, self.display_name(a)),
+            None => run.phase.clone(),
+        };
+        let counts = format!(
+            "{}/{} checked · {} refreshed · {} valid · {} skipped · {} failed",
+            run.processed, run.total, run.refreshed, run.healthy, run.skipped, run.failed
+        );
+        let words = col()
+            .flex_1()
+            .min_w_0()
+            .child(strong(title, 12., INK))
+            .child(text(counts, 12., MUTED));
+        let bar = row()
+            .flex_shrink_0()
+            .mb(px(12.))
+            .p(px(10.))
+            .gap(px(8.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(SURFACE))
+            .child(words);
+        if !run.running {
+            return Some(bar);
+        }
+        let skip = button("skip-refresh", "Skip current", None, Tone::Plain)
+            .on_click(cx.listener(|this, _, _, cx| this.plain_action("skipSessionRefresh", cx)));
+        let stop = button("stop-refresh", "Stop", Some("stop"), Tone::Plain)
+            .on_click(cx.listener(|this, _, _, cx| this.plain_action("stopSessionRefresh", cx)));
+        Some(bar.child(skip).child(stop))
+    }
+
     fn stats(&self) -> Div {
-        let count = self.store.data().accounts.len().to_string();
+        let count = self.data.accounts.len().to_string();
         row()
             .mt(px(10.))
             .gap(px(5.))
             .child(strong(count, 12., INK))
             .child(text("accounts", 12., MUTED))
-            .child(strong("0", 12., INK).ml(px(11.)))
+            .child(strong(self.online().to_string(), 12., INK).ml(px(11.)))
             .child(text("online", 12., MUTED))
     }
 
     fn accounts_panel(&self, cx: &mut Context<Self>) -> Div {
-        let ids = Rc::new(self.store.visible(&self.inputs.search.read(cx).value()));
+        let ids = Rc::new(
+            self.view
+                .visible(&self.data, &self.inputs.search.read(cx).value()),
+        );
         let body = if ids.is_empty() {
             self.empty_table().into_any_element()
         } else {
@@ -255,19 +341,20 @@ impl Dashboard {
             .min_w_0()
             .px(px(18.))
             .child(self.panel_heading(ids.len(), cx))
+            .children(self.refresh_bar(cx))
             .child(self.table_tools(cx))
             .child(table)
             .child(self.table_bottom(ids.len(), cx))
     }
 
     fn panel_heading(&self, shown: usize, cx: &mut Context<Self>) -> Div {
-        let title = if self.store.group.is_empty() {
+        let title = if self.view.group.is_empty() {
             "Accounts".to_owned()
         } else {
-            self.store.group.clone()
+            self.view.group.clone()
         };
-        let total = self.store.data().accounts.len();
-        let summary = format!("{shown} shown of {total}, 0 online");
+        let total = self.data.accounts.len();
+        let summary = format!("{shown} shown of {total}, {} online", self.online());
         let add = button(
             "add",
             "Add account",
@@ -276,9 +363,9 @@ impl Dashboard {
         )
         .on_click(cx.listener(|this, _, _, cx| this.open_add(cx)));
         let import = button("import", "Import accounts", Some("download"), Tone::Plain)
-            .on_click(self.unavailable(cx));
+            .on_click(cx.listener(|this, _, w, cx| this.open_import(w, cx)));
         let export = button("export", "Export accounts", Some("download"), Tone::Plain)
-            .on_click(self.unavailable(cx));
+            .on_click(cx.listener(|this, _, w, cx| this.open_export(w, cx)));
         let titles = col()
             .flex_1()
             .min_w_0()
@@ -296,13 +383,13 @@ impl Dashboard {
     }
 
     fn table_tools(&self, cx: &mut Context<Self>) -> Div {
-        let pick: Pick = |this, i| this.store.sort = Sort::ALL[i];
-        let current = Sort::ALL.iter().position(|s| *s == self.store.sort);
+        let pick: Pick = |this, i| this.view.sort = Sort::ALL[i];
+        let current = Sort::ALL.iter().position(|s| *s == self.view.sort);
         let sort = self.select_box(Menu::Sort, &SORTS, current.unwrap_or(0), 30., pick, cx);
         let check = button("check", "Check statuses", Some("refresh"), Tone::Plain)
-            .on_click(self.unavailable(cx));
+            .on_click(cx.listener(|this, _, _, cx| this.check_statuses(cx)));
         let expired = button("expired", "Refresh expired", Some("refresh"), Tone::Plain)
-            .on_click(self.unavailable(cx));
+            .on_click(cx.listener(|this, _, _, cx| this.plain_action("refreshExpired", cx)));
         row()
             .h(px(42.))
             .pb(px(12.))
@@ -317,14 +404,14 @@ impl Dashboard {
     }
 
     fn table_head(&self, ids: Rc<Vec<Uuid>>, cx: &mut Context<Self>) -> Div {
-        let all = !ids.is_empty() && ids.iter().all(|id| self.store.selected.contains(id));
+        let all = !ids.is_empty() && ids.iter().all(|id| self.view.selected.contains(id));
         let head = |label: &'static str| text(label, 12., HEAD_INK).font_weight(FontWeight::MEDIUM);
         let select_all = check_cell()
             .id("select-all")
             .cursor_pointer()
             .child(checkbox(all, self.accent()))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.store.toggle_all(&ids);
+                this.view.toggle_all(&ids);
                 cx.notify();
             }));
         row()
@@ -347,7 +434,10 @@ impl Dashboard {
         let rows = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             ids[range]
                 .iter()
-                .filter_map(|id| this.store.account(*id).map(|a| this.account_row(a, cx)))
+                .filter_map(|id| {
+                    let account = this.data.account(*id).cloned()?;
+                    Some(this.account_row(&account, cx))
+                })
                 .collect::<Vec<_>>()
         });
         uniform_list("accounts", count, rows).w_full().flex_1()
@@ -377,9 +467,9 @@ impl Dashboard {
         check_cell()
             .id(SharedString::from(format!("check-{id}")))
             .cursor_pointer()
-            .child(checkbox(self.store.selected.contains(&id), self.accent()))
+            .child(checkbox(self.view.selected.contains(&id), self.accent()))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.store.toggle(id);
+                this.view.toggle(id);
                 cx.notify();
             }))
     }
@@ -391,16 +481,12 @@ impl Dashboard {
         } else {
             a.group.clone()
         };
-        let robux = a.rt.robux.map_or("—".to_owned(), |n| n.to_string());
+        let robux = a.robux.map_or("—".to_owned(), |n| n.to_string());
         let more_id = SharedString::from(format!("more-{id}"));
         let more = icon_button(more_id, text("···", 16., MUTED))
             .on_click(cx.listener(move |this, _, w, cx| this.open_edit(id, w, cx)));
-        let status =
-            row()
-                .gap(px(6.))
-                .child(dot(0x68707d))
-                .child(text(a.rt.status.clone(), 12., SUBTLE));
-        let selected = self.store.selected.contains(&id);
+        let status = self.status_cell(a, cx);
+        let selected = self.view.selected.contains(&id);
         row()
             .w_full()
             .h(px(43.))
@@ -417,8 +503,34 @@ impl Dashboard {
             .child(cell(32.).px_0().justify_center().child(more))
     }
 
+    fn status_cell(&self, a: &Account, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = a.id;
+        let failed = !a.last_error.is_empty();
+        let (dot_color, ink) = match () {
+            _ if failed => (0xe06c75, 0xf0a0a0),
+            _ if a.online() => (0x79c99e, 0xa8ddc0),
+            _ => (0x68707d, SUBTLE),
+        };
+        let label = if a.status.is_empty() {
+            "Unchecked".to_owned()
+        } else {
+            a.status.clone()
+        };
+        let cell = row()
+            .id(SharedString::from(format!("status-{id}")))
+            .gap(px(6.))
+            .min_w_0()
+            .child(dot(dot_color))
+            .child(text(label, 12., ink).truncate());
+        if !failed {
+            return cell;
+        }
+        cell.cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.open_failure(id, cx)))
+    }
+
     fn empty_table(&self) -> Div {
-        let (title, hint) = if self.store.data().accounts.is_empty() {
+        let (title, hint) = if self.data.accounts.is_empty() {
             (
                 "No accounts added",
                 "Add an account or import an existing account file.",
@@ -446,12 +558,12 @@ impl Dashboard {
                 Some("globe"),
                 Tone::Plain,
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.open_browser(id, cx))),
+            .on_click(cx.listener(move |this, _, _, cx| this.account_action("browser", id, cx))),
         ]
     }
 
     fn table_bottom(&self, shown: usize, cx: &mut Context<Self>) -> Div {
-        let count = self.store.selected.len();
+        let count = self.view.selected.len();
         let label = match (count, shown) {
             (0, 1) => "1 account".to_owned(),
             (0, n) => format!("{n} accounts"),
@@ -463,7 +575,7 @@ impl Dashboard {
             .gap(px(7.))
             .child(text(label, 12., MUTED))
             .child(div().flex_1());
-        if let (1, Some(id)) = (count, self.store.selected.iter().next()) {
+        if let (1, Some(id)) = (count, self.view.selected.iter().next()) {
             bar = bar.children(self.single_actions(*id, cx));
         }
         if count == 0 {
@@ -471,7 +583,7 @@ impl Dashboard {
         }
         bar.child(
             button("stop", "Stop selected", Some("stop"), Tone::Plain)
-                .on_click(self.unavailable(cx)),
+                .on_click(cx.listener(|this, _, _, cx| this.stop_selected(cx))),
         )
         .child(
             button("remove", "Remove from Orbit", None, Tone::Danger)

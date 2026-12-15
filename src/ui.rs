@@ -32,6 +32,7 @@ use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBu
 
 type Target = EventLoopWindowTarget<UserEvent>;
 type Proxy = EventLoopProxy<UserEvent>;
+pub type DashboardSink = Box<dyn Fn(&str)>;
 
 const TOOLBAR_H: u32 = 136;
 const MAX_BROWSER_TABS: usize = 32;
@@ -146,6 +147,7 @@ pub struct Shell {
     proxy: Proxy,
     wins: HashMap<WindowId, Win>,
     main: Option<WindowId>,
+    dashboard: Option<DashboardSink>,
 }
 
 fn serve(path: &str) -> Response<Cow<'static, [u8]>> {
@@ -380,6 +382,20 @@ impl Shell {
             proxy,
             wins: HashMap::new(),
             main: None,
+            dashboard: None,
+        }
+    }
+
+    /// Lets a native dashboard stand in for the main WebView. `id` is a window
+    /// that only identifies the dashboard; replies and state pushes go to `sink`.
+    pub fn attach_dashboard(&mut self, id: WindowId, sink: DashboardSink) {
+        self.main = Some(id);
+        self.dashboard = Some(sink);
+    }
+
+    pub fn dashboard_call(&mut self, target: &Target, id: String, action: String, p: Value) {
+        if let (Some(main), true) = (self.main, self.dashboard.is_some()) {
+            self.main_ipc(target, main, id, action, p);
         }
     }
 
@@ -475,6 +491,9 @@ impl Shell {
     }
 
     pub fn post(&self, wid: WindowId, json: &str) {
+        if let (true, Some(sink)) = (self.is_main(wid), self.dashboard.as_ref()) {
+            return sink(json);
+        }
         if let Some(w) = self.wins.get(&wid) {
             if let Some(v) = w.views.first() {
                 let _ = v.evaluate_script(&format!("window.__deliver({json})"));

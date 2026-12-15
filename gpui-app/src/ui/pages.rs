@@ -1,5 +1,6 @@
-//! Places, Account control and Activity pages.
+//! Account control and Activity pages, plus shared page pieces.
 use super::*;
+use crate::state::Activity;
 use std::ops::Range;
 
 pub(super) fn heading(eyebrow: &'static str, title: &'static str, sub: &'static str) -> Div {
@@ -11,7 +12,7 @@ pub(super) fn heading(eyebrow: &'static str, title: &'static str, sub: &'static 
         .child(text(sub, 12., MUTED).mt(px(5.)))
 }
 
-fn empty(glyph: &'static str, title: &'static str, hint: &'static str) -> Div {
+pub(super) fn empty(glyph: &'static str, title: &'static str, hint: &'static str) -> Div {
     col()
         .items_center()
         .py(px(100.))
@@ -32,79 +33,41 @@ pub(super) fn page(id: &'static str) -> Stateful<Div> {
 }
 
 impl Dashboard {
-    fn browse_places(&self, cx: &mut Context<Self>) -> Div {
-        let tone = Tone::Primary(self.accent());
-        let search = button("search-places", "Search", Some("search"), tone)
-            .h(px(32.))
-            .on_click(self.unavailable(cx));
-        let bar = row()
-            .mt(px(13.))
-            .gap(px(8.))
-            .child(icon("search", 14., SUBTLE))
-            .child(input(&self.inputs.place_query, 30.).w(px(320.)))
-            .child(div().flex_1())
-            .child(search);
-        let hint = "Search by name. Orbit fills in the place ID for you.";
-        col()
-            .px(px(18.))
-            .py(px(32.))
-            .child(strong("Browse Roblox", 14., INK))
-            .child(bar)
-            .child(text(hint, 12., MUTED).mt(px(18.)))
-    }
-
-    pub(super) fn places_page(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let add = button("add-place", "Add by ID", Some("plus"), Tone::Plain)
-            .h(px(32.))
-            .on_click(self.unavailable(cx));
-        let top = heading(
-            "YOUR WORKSPACE",
-            "Places",
-            "Find an experience by name, then choose it for your accounts.",
-        );
-        page("places")
-            .child(row().child(top).child(add))
-            .child(self.browse_places(cx))
-            .child(strong("Your saved places", 14., INK).mt(px(20.)))
-            .child(empty(
-                "game",
-                "No saved places yet",
-                "Search above and save an experience for next time.",
-            ))
-    }
-
-    fn activity_rows(&self) -> Div {
-        col()
-            .mt(px(24.))
-            .children(self.activity.iter().map(|(time, message)| {
-                row()
-                    .h(px(42.))
-                    .gap(px(14.))
-                    .border_b_1()
-                    .border_color(rgb(LINE))
-                    .child(text(time.clone(), 12., SUBTLE))
-                    .child(dot(self.accent().fill))
-                    .child(text(message.clone(), 12., INK))
-            }))
+    fn activity_row(&self, entry: &Activity) -> Div {
+        let time = entry.time.with_timezone(&chrono::Local);
+        let marker = if entry.kind == "error" {
+            0xe06c75
+        } else {
+            self.accent().fill
+        };
+        row()
+            .min_h(px(42.))
+            .py(px(8.))
+            .gap(px(14.))
+            .border_b_1()
+            .border_color(rgb(LINE))
+            .child(text(time.format("%H:%M:%S").to_string(), 12., SUBTLE))
+            .child(dot(marker))
+            .child(text(entry.message.clone(), 12., INK).flex_1().min_w_0())
     }
 
     pub(super) fn activity_page(&self) -> Stateful<Div> {
-        let body = if self.activity.is_empty() {
+        let body = if self.data.activity.is_empty() {
             empty(
                 "wave",
                 "A quiet workspace",
                 "Account actions will appear here as you use Orbit.",
             )
         } else {
-            self.activity_rows()
+            let rows = self.data.activity.iter().map(|e| self.activity_row(e));
+            col().mt(px(24.)).children(rows.collect::<Vec<_>>())
         };
-        page("activity")
-            .child(row().child(heading(
-                "WORKSPACE HISTORY",
-                "Activity",
-                "Account actions from the current session.",
-            )))
-            .child(body)
+        let top = heading(
+            "WORKSPACE HISTORY",
+            "Activity",
+            "Account actions from the current session.",
+        );
+        page("activity").child(row().child(top)).child(body)
     }
 
     pub(super) fn control_page(&self, cx: &mut Context<Self>) -> Div {
@@ -135,7 +98,7 @@ impl Dashboard {
     }
 
     fn sessions(&self, cx: &mut Context<Self>) -> Div {
-        let ids: Vec<Uuid> = self.store.data().accounts.iter().map(|a| a.id).collect();
+        let ids: Vec<Uuid> = self.data.accounts.iter().map(|a| a.id).collect();
         let count = ids.len();
         let rows = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
             range
@@ -162,16 +125,28 @@ impl Dashboard {
         div()
             .id(SharedString::from(format!("session-check-{id}")))
             .cursor_pointer()
-            .child(checkbox(self.store.selected.contains(&id), self.accent()))
+            .child(checkbox(self.view.selected.contains(&id), self.accent()))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.store.toggle(id);
+                this.view.toggle(id);
                 cx.notify();
             }))
     }
 
     fn session_row(&self, id: Uuid, cx: &mut Context<Self>) -> Div {
-        let Some(a) = self.store.account(id) else {
+        let Some(a) = self.data.account(id) else {
             return div();
+        };
+        let (detail, state) = if a.connected {
+            ("Nexus connected", "Connected")
+        } else if a.running {
+            ("Tracked Roblox process", "Running")
+        } else {
+            ("No connected session", "Offline")
+        };
+        let color = if a.connected || a.running {
+            0x79c99e
+        } else {
+            0x68707d
         };
         let name = self.display_name(a);
         let edit_id = SharedString::from(format!("session-edit-{id}"));
@@ -181,7 +156,7 @@ impl Dashboard {
             .flex_1()
             .min_w_0()
             .child(text(name.clone(), 12., INK).truncate())
-            .child(text("No connected session", 12., SUBTLE));
+            .child(text(detail, 12., SUBTLE));
         row()
             .w_full()
             .h(px(55.))
@@ -191,8 +166,8 @@ impl Dashboard {
             .child(self.session_check(id, cx))
             .child(avatar(&name))
             .child(words)
-            .child(dot(0x68707d))
-            .child(text("Offline", 12., SUBTLE))
+            .child(dot(color))
+            .child(text(state, 12., SUBTLE))
             .child(edit)
     }
 
@@ -203,15 +178,26 @@ impl Dashboard {
         row()
             .mt(px(4.))
             .gap(px(3.))
-            .child(send.h(px(32.)).on_click(self.unavailable(cx)))
-            .child(stop.h(px(32.)).on_click(self.unavailable(cx)))
+            .child(
+                send.h(px(32.))
+                    .on_click(cx.listener(|this, _, _, cx| this.send_nexus(cx))),
+            )
+            .child(
+                stop.h(px(32.))
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_selected(cx))),
+            )
     }
 
     fn nexus(&self, cx: &mut Context<Self>) -> Div {
-        let count = self.store.selected.len();
+        let count = self.view.selected.len();
         let intro = "Send text to selected, authenticated Nexus clients. Orbit does not install a client into Roblox.";
         let relaunch = "Open an account’s options to set its place ID, server, and auto-relaunch delay. Orbit can restore saved window positions for processes it can verify belong to that account.";
-        let status = format!("{count} selected · Local controls are off");
+        let server = if self.data.api_running {
+            "running"
+        } else {
+            "off"
+        };
+        let status = format!("{count} selected · Local controls are {server}");
         col()
             .flex_1()
             .min_w_0()

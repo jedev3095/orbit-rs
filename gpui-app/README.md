@@ -1,11 +1,39 @@
-# Orbit GPUI preview
+# Orbit GPUI
 
-<!-- it's the final countdown -->
+A native GPUI dashboard for Orbit. It runs the same Rust backend as the WebView app (`../src`): the vault, launching, session refresh, saved logins, backups and the local API are shared code. Sign-in, account browser, password manager and import review windows are the existing WebView2 windows.
 
-Run `target\release\orbit-gpui.exe` after building from this directory with `cargo build --release --locked`. Use `cargo test --locked` for the isolated tests. The prototype uses Rust 1.100.1, Windows SDK tools and the Edge WebView2 runtime.
+## Run
 
-The preview follows the layout of the WebView app and starts with 120 sample accounts. Search, sort and filter accounts, edit an account's alias, group and notes, manage groups, remove sample accounts and save settings. Controls that need the full backend (launching, sign-in, imports, place search) show a "not connected yet" message. Edits persist in a separate sample vault under `%LOCALAPPDATA%\Orbit-GPUI-Preview`. It shares the Rust database, group, encryption and vault modules with the main project. It does not use the main Orbit data directory.
+```powershell
+cargo build --release --locked
+```
 
-**Open browser** creates a GPUI window with a WebView2 page and a separate persistent browser profile for each sample account. Tabs for one profile share browsing data. Use the address bar for HTTPS sites, and **+** to open up to eight tabs, each starting on the local start page. Closing the final tab closes the browser window.
+```powershell
+.\target\release\orbit-gpui.exe
+```
 
-The preview has no automatic sign-in, live account import, password manager or game launching. It leaves the production executable and Start shortcut alone.
+By default it opens **preview data** in `%LOCALAPPDATA%\Orbit-GPUI-Preview`, seeded with 120 fake accounts. Your Orbit accounts are not touched.
+
+To open your real accounts, close Orbit and then run:
+
+```powershell
+.\target\release\orbit-gpui.exe --real-data
+```
+
+Both apps read and write the same vault, so they share a lock and refuse to run at the same time on it. Back up `%LOCALAPPDATA%\Orbit` before the first real run.
+
+Preview data is separate, but actions are not simulated: an account you sign into there is a real Roblox session, and launching it launches Roblox.
+
+`ORBIT_GPUI_DATA_DIR` points it at another scratch folder. It will not open the real Orbit folder without `--real-data`.
+
+## Layout
+
+| File | Owns |
+| --- | --- |
+| `backend.rs` | the backend thread; sends dashboard actions to `App` and receives state |
+| `instance.rs` | which data folder is used, and the single-instance lock |
+| `state.rs` | typed state snapshot, filtering, sorting, selection |
+| `ui/` | pages and dialogs; no direct writes to any store |
+| `kit.rs`, `icons.rs` | colours, widgets, icons |
+
+Uses Rust 1.100.1, the Windows SDK tools and the Edge WebView2 Runtime. `cargo test --locked` runs the tests against temporary vaults.

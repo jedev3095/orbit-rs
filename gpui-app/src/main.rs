@@ -1,11 +1,39 @@
 #![windows_subsystem = "windows"]
-// Shared with the WebView app; the preview only uses part of each module.
+// Backend modules are shared with the WebView app, which is their main user.
+#[allow(dead_code)]
+#[path = "../../src/app.rs"]
+mod app;
+#[path = "../../src/assets.rs"]
+mod assets;
+#[path = "../../src/autofill.rs"]
+mod autofill;
+#[allow(dead_code)]
+#[path = "../../src/backups.rs"]
+mod backups;
+#[allow(dead_code)]
+#[path = "../../src/control.rs"]
+mod control;
+#[allow(dead_code)]
+#[path = "../../src/creds.rs"]
+mod creds;
 #[allow(dead_code)]
 #[path = "../../src/crypto.rs"]
 mod crypto;
 #[allow(dead_code)]
+#[path = "../../src/csv.rs"]
+mod csv;
+#[allow(dead_code)]
 #[path = "../../src/groups.rs"]
 mod groups;
+#[allow(dead_code)]
+#[path = "../../src/ui.rs"]
+mod host;
+#[allow(dead_code)]
+#[path = "../../src/launch.rs"]
+mod launch;
+#[allow(dead_code)]
+#[path = "../../src/legacy.rs"]
+mod legacy;
 #[allow(dead_code)]
 #[path = "../../src/limits.rs"]
 mod limits;
@@ -13,72 +41,103 @@ mod limits;
 #[path = "../../src/models.rs"]
 mod models;
 #[allow(dead_code)]
+#[path = "../../src/platform.rs"]
+mod platform;
+#[allow(dead_code)]
+#[path = "../../src/quick.rs"]
+mod quick;
+#[allow(dead_code)]
+#[path = "../../src/refresh.rs"]
+mod refresh;
+#[allow(dead_code)]
+#[path = "../../src/roblox.rs"]
+mod roblox;
+#[allow(dead_code)]
 #[path = "../../src/vault.rs"]
 mod vault;
-mod app {
-    pub type Res<T> = Result<T, String>;
-}
-mod assets;
-mod browser;
+
+mod backend;
+#[cfg(test)]
+mod backend_tests;
+mod icons;
+mod instance;
 mod kit;
-mod store;
+mod state;
 mod ui;
 
+use backend::Backend;
 use gpui::{prelude::*, *};
 use gpui_component::{Root, Theme, ThemeMode};
-use std::path::PathBuf;
+use std::{cell::RefCell, rc::Rc};
 
-fn folder() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Orbit-GPUI-Preview")
-}
-
-fn options(cx: &App, width: f32, height: f32) -> WindowOptions {
+fn options(cx: &App) -> WindowOptions {
+    let bounds = Bounds::centered(None, size(px(1110.), px(730.)), cx);
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(width), px(height)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(920.), px(610.))),
         ..Default::default()
     }
 }
 
-fn quit_with_last_window(cx: &mut App) {
-    cx.on_window_closed(|cx, _| {
+/// Stops the backend (final save included) before the process exits.
+fn quit_with_dashboard(backend: Rc<RefCell<Backend>>, cx: &mut App) {
+    cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
+            backend.borrow_mut().shutdown();
             cx.quit()
         }
     })
     .detach();
 }
 
-fn open_dashboard(store: store::Store, cx: &mut App) {
-    cx.open_window(options(cx, 1110., 730.), move |w, cx| {
-        w.set_window_title("Orbit — GPUI Preview");
-        let view = cx.new(|cx| ui::Dashboard::new(store, w, cx));
+fn open_dashboard(
+    client: backend::Client,
+    messages: async_channel::Receiver<backend::Message>,
+    real: bool,
+    cx: &mut App,
+) {
+    cx.open_window(options(cx), move |w, cx| {
+        w.set_window_title(if real {
+            "Orbit — GPUI"
+        } else {
+            "Orbit — GPUI Preview"
+        });
+        let view = cx.new(|cx| ui::Dashboard::new(client, messages, real, w, cx));
         cx.new(|cx| Root::new(view, w, cx))
     })
     .detach_and_log_err(cx);
 }
 
-fn main() {
-    // Wry hosts a child HWND. Configure composition before starting any threads.
-    unsafe {
-        std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "true");
-    }
-    let store =
-        store::Store::open(&folder()).expect("Unable to load the isolated Orbit preview vault");
+fn run() -> Result<(), String> {
+    let location = instance::Location::from_environment(std::env::args())?;
+    let _lock = location.lock()?;
+    let Some(vault) = location.open_vault()? else {
+        return Ok(());
+    };
+    let (send, messages) = async_channel::unbounded();
+    let backend = Rc::new(RefCell::new(Backend::start(vault, send)?));
+    let client = backend.borrow().client.clone();
+    let real = location.real;
+    let running = backend.clone();
     gpui_platform::application()
-        .with_assets(assets::Assets)
+        .with_assets(icons::Assets)
         .run(move |cx| {
             gpui_component::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
-            quit_with_last_window(cx);
-            open_dashboard(store, cx);
+            quit_with_dashboard(running, cx);
+            open_dashboard(client, messages, real, cx);
             cx.activate(true);
         });
+    backend.borrow_mut().shutdown();
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        rfd::MessageDialog::new()
+            .set_title("Orbit — GPUI")
+            .set_level(rfd::MessageLevel::Error)
+            .set_description(error)
+            .show();
+    }
 }

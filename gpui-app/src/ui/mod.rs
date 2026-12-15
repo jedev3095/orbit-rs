@@ -1,20 +1,34 @@
-//! Dashboard window: header, page switching and shared actions.
+//! Dashboard window: shared state, request plumbing, header and page switching.
+//! All data comes from backend snapshots; all changes go through backend actions.
 mod accounts;
+mod actions;
 mod modals;
 mod pages;
+mod places;
 mod settings;
 
-use crate::{browser, kit::*, models::Settings, store::Store};
+use crate::{
+    backend::{Client, Message},
+    kit::*,
+    state::{Settings, Snapshot, View},
+};
 use gpui::{prelude::*, *};
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 use modals::Modal;
-use std::time::Duration;
+use places::PlaceSearch;
+use serde_json::{Value, json};
+use std::{collections::HashMap, time::Duration};
 use uuid::Uuid;
 
-const NOT_YET: &str = "This isn't connected in the GPUI preview yet.";
-const TOAST_TIME: Duration = Duration::from_secs(4);
+const TOAST_TIME: Duration = Duration::from_secs(5);
 
 type Pick = fn(&mut Dashboard, usize);
+type Done = Box<dyn FnOnce(&mut Dashboard, Result<Value, String>, &mut Context<Dashboard>)>;
+
+struct Pending {
+    action: &'static str,
+    done: Done,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -30,6 +44,8 @@ enum Menu {
     Sort,
     LaunchMode,
     Accent,
+    RelaunchMode,
+    Tool,
 }
 
 struct Inputs {
@@ -55,19 +71,24 @@ fn line_input(
     })
 }
 
+fn secret_input(w: &mut Window, cx: &mut App) -> Entity<InputState> {
+    cx.new(|cx| InputState::new(w, cx).masked(true))
+}
+
+fn set_text(input: &Entity<InputState>, value: String, w: &mut Window, cx: &mut App) {
+    input.update(cx, |s, cx| s.set_value(value, w, cx));
+}
+
 impl Inputs {
-    fn new(s: &Settings, w: &mut Window, cx: &mut App) -> Self {
-        let mut line = |hint, value: String| line_input(hint, value, w, cx);
+    fn new(w: &mut Window, cx: &mut App) -> Self {
+        let mut line = |hint| line_input(hint, String::new(), w, cx);
         Self {
-            search: line("Search accounts", String::new()),
-            place: line("e.g. 4924922222", String::new()),
-            job: line("Find a specific server", String::new()),
-            place_query: line(
-                "Search experiences, e.g. Natural Disaster Survival",
-                String::new(),
-            ),
-            port: line("", s.api_port.to_string()),
-            delay: line("", s.launch_delay.to_string()),
+            search: line("Search accounts"),
+            place: line("e.g. 4924922222"),
+            job: line("Find a specific server"),
+            place_query: line("Search experiences, e.g. Natural Disaster Survival"),
+            port: line(""),
+            delay: line(""),
             command: cx.new(|cx| {
                 TextareaState::new(w, cx).placeholder("Enter a command for your connected clients")
             }),
@@ -76,45 +97,149 @@ impl Inputs {
 }
 
 pub struct Dashboard {
-    store: Store,
+    client: Client,
+    real: bool,
+    data: Snapshot,
+    view: View,
     page: Page,
     inputs: Inputs,
+    /// Unsaved Settings page values.
     draft: Settings,
+    places: PlaceSearch,
     launch_mode: usize,
     menu: Option<Menu>,
     modal: Option<Modal>,
-    activity: Vec<(String, String)>,
+    next_modal: u64,
+    pending: HashMap<u64, Pending>,
     toast: Option<SharedString>,
-    // Replacing or dropping the task cancels the previous dismissal timer.
+    // Replacing or dropping a task cancels it.
     toast_timer: Option<Task<()>>,
+    _listener: Task<()>,
+}
+
+fn listen(
+    messages: async_channel::Receiver<Message>,
+    w: &mut Window,
+    cx: &mut Context<Dashboard>,
+) -> Task<()> {
+    cx.spawn_in(w, async move |this, cx| {
+        while let Ok(message) = messages.recv().await {
+            let handled = this.update_in(cx, |this, w, cx| this.receive(message, w, cx));
+            if handled.is_err() {
+                break;
+            }
+        }
+    })
 }
 
 impl Dashboard {
-    pub fn new(store: Store, w: &mut Window, cx: &mut Context<Self>) -> Self {
-        let draft = store.data().settings.clone();
-        let inputs = Inputs::new(&draft, w, cx);
+    pub fn new(
+        client: Client,
+        messages: async_channel::Receiver<Message>,
+        real: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let inputs = Inputs::new(w, cx);
         cx.subscribe(&inputs.search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify()
             }
         })
         .detach();
-        Self {
+        let mut this = Self {
+            _listener: listen(messages, w, cx),
+            client,
+            real,
             inputs,
-            draft,
-            store,
+            data: Snapshot::default(),
+            view: View::default(),
             page: Page::Accounts,
+            draft: Settings::default(),
+            places: PlaceSearch::default(),
             launch_mode: 0,
             menu: None,
             modal: None,
-            activity: Vec::new(),
+            next_modal: 0,
+            pending: HashMap::new(),
             toast: None,
             toast_timer: None,
+        };
+        this.run("state", json!({}), cx);
+        this
+    }
+
+    fn receive(&mut self, message: Message, w: &mut Window, cx: &mut Context<Self>) {
+        match message {
+            Message::State(value) => self.apply_snapshot(value, w, cx),
+            Message::AccountAccepted => self.say("Account added.", cx),
+            Message::Stopped => self.say("Orbit's background service stopped. Restart Orbit.", cx),
+            Message::Reply(id, result) => {
+                let Some(pending) = self.pending.remove(&id) else {
+                    return;
+                };
+                if pending.action == "state" {
+                    if let Ok(value) = result {
+                        return self.apply_snapshot(value, w, cx);
+                    }
+                }
+                (pending.done)(self, result, cx);
+                cx.notify();
+            }
         }
     }
 
+    fn apply_snapshot(&mut self, value: Value, w: &mut Window, cx: &mut Context<Self>) {
+        let Ok(next) = serde_json::from_value::<Snapshot>(value) else {
+            return self.say("Orbit returned data this window could not read.", cx);
+        };
+        let untouched = self.draft == self.data.settings && !self.settings_inputs_edited(cx);
+        self.data = next;
+        self.view.reconcile(&self.data);
+        if untouched {
+            self.reset_settings_draft(w, cx);
+        }
+        cx.notify();
+    }
+
+    /// Sends one action to the backend. A second copy of an action that is
+    /// still running is refused, so a double click cannot repeat it.
+    fn request(
+        &mut self,
+        action: &'static str,
+        payload: Value,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, Result<Value, String>, &mut Context<Self>) + 'static,
+    ) -> bool {
+        if self.pending.values().any(|p| p.action == action) {
+            self.say("That is still running. Give it a moment.", cx);
+            return false;
+        }
+        match self.client.call(action, payload) {
+            Ok(id) => {
+                let done: Done = Box::new(done);
+                self.pending.insert(id, Pending { action, done });
+                cx.notify();
+                true
+            }
+            Err(message) => {
+                self.say(message, cx);
+                false
+            }
+        }
+    }
+
+    /// Sends an action whose only interesting reply is a failure.
+    fn run(&mut self, action: &'static str, payload: Value, cx: &mut Context<Self>) {
+        self.request(action, payload, cx, |this, result, cx| {
+            if let Err(message) = result {
+                this.say(message, cx);
+            }
+        });
+    }
+
     fn accent(&self) -> Accent {
-        Accent::named(&self.store.data().settings.accent)
+        Accent::named(&self.data.settings.accent)
     }
 
     fn say(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -127,25 +252,6 @@ impl Dashboard {
             });
         }));
         cx.notify();
-    }
-
-    fn log(&mut self, message: impl Into<String>) {
-        let time = chrono::Local::now().format("%H:%M:%S").to_string();
-        self.activity.insert(0, (time, message.into()));
-        self.activity.truncate(200);
-    }
-
-    fn unavailable(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        cx.listener(|this, _, _, cx| this.say(NOT_YET, cx))
-    }
-
-    fn open_browser(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        if let Some(a) = self.store.account(id) {
-            browser::open(a.id, a.username.clone(), cx);
-        }
     }
 
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -175,6 +281,16 @@ impl Dashboard {
             .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
     }
 
+    fn activity_label(&self) -> &'static str {
+        if self.data.launching {
+            "Launching"
+        } else if !self.pending.is_empty() {
+            "Working"
+        } else {
+            "Idle"
+        }
+    }
+
     fn header(&self, cx: &mut Context<Self>) -> Div {
         let nav = row()
             .h_full()
@@ -184,10 +300,11 @@ impl Dashboard {
             .child(self.nav_item(Page::Control, "Account control", cx))
             .child(self.nav_item(Page::Activity, "Activity", cx))
             .child(self.nav_item(Page::Settings, "Settings", cx));
-        let idle = row()
-            .gap(px(7.))
-            .child(dot(MUTED))
-            .child(text("Idle", 12., MUTED));
+        let status =
+            row()
+                .gap(px(7.))
+                .child(dot(MUTED))
+                .child(text(self.activity_label(), 12., MUTED));
         row()
             .h(px(54.))
             .flex_shrink_0()
@@ -199,8 +316,8 @@ impl Dashboard {
             .child(strong("orbit", 20., INK))
             .child(nav)
             .child(div().flex_1())
-            .child(text("Sample data", 12., SUBTLE))
-            .child(idle)
+            .when(!self.real, |el| el.child(text("Preview data", 12., SUBTLE)))
+            .child(status)
     }
 
     fn select_box(
@@ -282,6 +399,7 @@ impl Dashboard {
     fn toast_view(&self) -> Option<Div> {
         let message = self.toast.clone()?;
         let card = div()
+            .max_w(px(620.))
             .px(px(14.))
             .py(px(9.))
             .rounded(px(8.))
@@ -314,7 +432,7 @@ impl Render for Dashboard {
             .font_family("Segoe UI")
             .child(self.header(cx))
             .child(self.page_view(cx))
-            .children(self.toast_view())
             .children(self.modal_view(cx))
+            .children(self.toast_view())
     }
 }
