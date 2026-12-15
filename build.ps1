@@ -33,4 +33,20 @@ try {
 }
 $binary = Join-Path $PSScriptRoot 'target/release/orbit.exe'
 if ($Output) { Copy-Item -LiteralPath $binary -Destination $Output -Force }
+
+# Keep the Start menu shortcut on the build that was just made.
+$programs = [Environment]::GetFolderPath('Programs')
+$shell = New-Object -ComObject WScript.Shell
+$links = @(Get-ChildItem -LiteralPath $programs -Filter 'Orbit*.lnk' | Where-Object {
+    $shell.CreateShortcut($_.FullName).TargetPath.StartsWith("$PSScriptRoot\", [StringComparison]::OrdinalIgnoreCase)
+} | ForEach-Object FullName)
+if (!$links) { $links = @(Join-Path $programs 'Orbit.lnk') }
+$target = (Resolve-Path -LiteralPath $binary).Path
+foreach ($path in $links) {
+    $link = $shell.CreateShortcut($path)
+    $link.TargetPath = $target
+    $link.WorkingDirectory = $PSScriptRoot
+    $link.IconLocation = "$target,0"
+    $link.Save()
+}
 Write-Output $binary
