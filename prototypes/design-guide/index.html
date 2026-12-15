@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en-GB" data-theme="blue">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orbit design prototype</title>
+    <link rel="stylesheet" href="prototype.css" />
+    <script src="prototype.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to accounts</a>
+    <header class="app-header">
+      <span class="wordmark">orbit</span>
+      <nav aria-label="Main navigation">
+        <a href="#accounts" data-view="accounts">Accounts</a>
+        <a href="#places" data-view="places">Places</a>
+        <a href="#activity" data-view="activity">Activity</a>
+        <a href="#settings" data-view="settings">Settings</a>
+      </nav>
+      <span class="prototype-label">Prototype / sample data</span>
+    </header>
+    <div class="workspace">
+      <aside class="launch-rail" aria-label="Launch settings and groups">
+        <form id="launch-form" novalidate>
+          <h2>Launch</h2>
+          <div
+            id="launch-errors"
+            class="error-summary"
+            tabindex="-1"
+            hidden
+          ></div>
+          <label for="experience">Experience</label>
+          <select id="experience" name="experience">
+            <option value="189707">Saved experience</option>
+            <option value="workshop">Workshop island (sample)</option>
+            <option value="custom">Enter a place ID</option>
+          </select>
+          <div id="custom-place-field" hidden>
+            <label for="place-id">Place ID</label>
+            <input
+              id="place-id"
+              name="placeId"
+              inputmode="numeric"
+              autocomplete="off"
+              aria-describedby="place-error"
+            />
+            <p id="place-error" class="field-error" hidden></p>
+          </div>
+          <details id="launch-options">
+            <summary>Server and launch options</summary>
+            <label for="launch-mode">Launch mode</label>
+            <select id="launch-mode" name="mode">
+              <option value="game">Public experience</option>
+              <option value="private">Private server</option>
+              <option value="follow">Follow a user</option>
+            </select>
+            <div id="follow-field" hidden>
+              <label for="user-id">User ID</label
+              ><input
+                id="user-id"
+                inputmode="numeric"
+                aria-describedby="user-error"
+              />
+              <p id="user-error" class="field-error" hidden></p>
+            </div>
+            <div id="server-field">
+              <label for="server-code"
+                >Server code <span class="optional">(optional)</span></label
+              ><input
+                id="server-code"
+                autocomplete="off"
+                aria-describedby="server-error"
+              />
+              <p id="server-error" class="field-error" hidden></p>
+            </div>
+            <label for="launch-delay">Seconds between launches</label
+            ><input
+              id="launch-delay"
+              type="number"
+              min="1"
+              max="60"
+              value="8"
+              aria-describedby="delay-error"
+            />
+            <p id="delay-error" class="field-error" hidden></p>
+          </details>
+          <div class="launch-summary">
+            <strong id="selection-summary">No accounts selected</strong
+            ><span id="destination-summary">Saved experience</span>
+          </div>
+          <button
+            class="primary launch-button"
+            id="launch-button"
+            type="submit"
+          >
+            Launch accounts
+          </button>
+          <button id="cancel-launch" type="button" hidden>
+            Cancel demo queue
+          </button>
+          <p class="sample-note">Launches are simulated in this prototype.</p>
+        </form>
+        <section class="groups-section" aria-labelledby="groups-title">
+          <div class="section-heading">
+            <h2 id="groups-title">Groups</h2>
+            <button type="button" id="new-group" class="text-button">
+              Add group
+            </button>
+          </div>
+          <div id="groups"></div>
+        </section>
+        <p class="rail-note">Your current Orbit app is unchanged.</p>
+      </aside>
+      <main id="main" tabindex="-1">
+        <div class="page-heading">
+          <div>
+            <h1 id="page-title">Accounts</h1>
+            <p id="page-caption"></p>
+          </div>
+          <button id="add-account" type="button">Add account</button>
+        </div>
+        <section id="accounts-view" aria-label="Account list">
+          <div class="table-controls">
+            <div class="search-field">
+              <label for="account-search">Find an account</label
+              ><input
+                type="search"
+                id="account-search"
+                autocomplete="off"
+                placeholder="Name, username or group"
+              />
+            </div>
+            <div>
+              <label for="account-sort">Sort by</label
+              ><select id="account-sort">
+                <option value="name">Name</option>
+                <option value="recent">Last used</option>
+                <option value="balance">Robux</option>
+              </select>
+            </div>
+            <details class="utility-menu">
+              <summary>Account tools</summary>
+              <div class="menu-content">
+                <button type="button" data-action="refresh">
+                  Check sample sessions</button
+                ><button type="button" data-action="import">
+                  Import example accounts</button
+                ><button type="button" data-action="export">
+                  Export sample data
+                </button>
+              </div>
+            </details>
+          </div>
+          <div id="offline-message" class="notice" hidden>
+            <strong>Offline preview</strong
+            ><span
+              >Account data is still available. A real session check would need
+              a connection.</span
+            >
+          </div>
+          <div class="selection-bar" id="selection-bar" hidden>
+            <span id="selected-count"></span>
+            <div>
+              <button type="button" data-action="edit-selected">
+                Edit account</button
+              ><button type="button" data-action="move">Move to group</button
+              ><button type="button" data-action="remove" class="danger-text">
+                Remove accounts
+              </button>
+            </div>
+          </div>
+          <p id="loading-message" role="status" hidden>
+            Loading sample accounts…
+          </p>
+          <div
+            class="table-scroll"
+            role="region"
+            id="table-scroll"
+            tabindex="0"
+            aria-label="Accounts table, scroll horizontally if needed"
+          >
+            <table>
+              <caption class="sr-only">
+                Sample accounts. Select accounts to build a launch queue.
+              </caption>
+              <thead>
+                <tr>
+                  <th class="check-col">
+                    <label class="check-hit"
+                      ><input
+                        type="checkbox"
+                        id="select-page"
+                        aria-label="Select accounts on this page"
+                    /></label>
+                  </th>
+                  <th>Account</th>
+                  <th>Session</th>
+                  <th>Group</th>
+                  <th class="number">Robux</th>
+                  <th>Last used</th>
+                  <th class="actions-col">
+                    <span class="sr-only">Account actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="account-rows"></tbody>
+            </table>
+          </div>
+          <div id="empty-state" class="empty-state" hidden>
+            <h2 id="empty-title"></h2>
+            <p id="empty-copy"></p>
+            <button type="button" id="empty-action"></button>
+          </div>
+          <div class="table-footer">
+            <span id="result-count"></span>
+            <div class="pagination">
+              <button type="button" id="previous-page">Previous</button
+              ><span id="page-count"></span
+              ><button type="button" id="next-page">Next</button>
+            </div>
+          </div>
+        </section>
+        <section
+          id="places-view"
+          aria-label="Sample experiences"
+          hidden
+        ></section>
+        <section
+          id="activity-view"
+          aria-label="Prototype activity"
+          hidden
+        ></section>
+        <section id="settings-view" aria-label="Prototype preferences" hidden>
+          <h2>Appearance</h2>
+          <div class="settings-field">
+            <label for="theme">Theme</label
+            ><select id="theme">
+              <option value="blue">Dark / blue</option>
+              <option value="violet">Dark / violet</option>
+              <option value="light">Light</option>
+              <option value="system">Use system preference</option>
+            </select>
+          </div>
+          <div class="settings-field">
+            <label for="density">Row spacing</label
+            ><select id="density">
+              <option value="comfortable">Comfortable</option>
+              <option value="compact">Compact</option>
+            </select>
+          </div>
+          <p class="muted">These preferences affect only this prototype.</p>
+        </section>
+      </main>
+    </div>
+    <footer class="app-footer">
+      <span id="feedback" role="status" aria-live="polite"
+        >Sample data loaded. No connection to Roblox.</span
+      ><button id="undo" type="button" hidden>Undo removal</button>
+      <div class="scenario-control">
+        <label for="scenario">Preview state</label
+        ><select id="scenario">
+          <option value="mixed">Mixed accounts</option>
+          <option value="empty">No accounts</option>
+          <option value="expired">Expired sessions</option>
+          <option value="offline">Offline</option>
+          <option value="loading">Loading</option>
+          <option value="large">5,000 accounts</option>
+        </select>
+      </div>
+    </footer>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <form id="dialog-form" novalidate>
+        <div class="dialog-heading">
+          <h2 id="dialog-title"></h2>
+          <button type="button" id="close-dialog">Close</button>
+        </div>
+        <div id="dialog-content"></div>
+        <p
+          id="dialog-error"
+          class="field-error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        ></p>
+        <div class="dialog-actions">
+          <button type="button" id="cancel-dialog">Cancel</button
+          ><button id="dialog-submit" type="submit">Save changes</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,32 @@
+# and you may ask yourself, well, how did I get here?
+[package]
+name = "accounts-slint-prototype"
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+default-run = "accounts-slint-prototype"
+
+[features]
+webview-baseline = ["dep:wry", "dep:tao"]
+
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-18"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wry = { version = "=0.57.1", optional = true }
+tao = { version = "=0.37.2", optional = true }
+
+[build-dependencies]
+slint-build = "=1.18.1"
+
+[[bin]]
+name = "accounts-webview-baseline"
+path = "src/bin/webview.rs"
+required-features = ["webview-baseline"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

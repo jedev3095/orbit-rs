@@ -1,0 +1,1959 @@
+<!doctype html>
+<html lang="en-GB" data-theme="blue">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orbit design prototype</title>
+    <style>
+:root {
+  color-scheme: dark;
+  --bg: #181b20;
+  --surface: #20252c;
+  --raised: #2b323c;
+  --text: #e6e9ee;
+  --muted: #a9b2bf;
+  --line: #38414d;
+  --control-border: #748092;
+  --accent: #9cb9df;
+  --accent-text: #162131;
+  --success: #b5d9be;
+  --success-bg: #20392a;
+  --danger: #f0b6ba;
+  --danger-bg: #3c272c;
+  --warning: #edd29e;
+  --warning-bg: #383022;
+  --font: "Segoe UI Variable", "Segoe UI", sans-serif;
+  --text-small: 0.875rem;
+  --text-body: 1rem;
+  --text-heading: 1.25rem;
+  --text-title: 1.5rem;
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s6: 1.5rem;
+  --s8: 2rem;
+  --radius-small: 0.125rem;
+  --radius-medium: 0.25rem;
+  --radius-large: 0.5rem;
+  --target: 2.25rem;
+  --duration: 120ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+html[data-theme="violet"] {
+  --accent: #c2b5e5;
+  --accent-text: #231a34;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #fff;
+  --raised: #e9edf2;
+  --text: #202630;
+  --muted: #505e70;
+  --line: #d1d7df;
+  --control-border: #778395;
+  --accent: #294e7c;
+  --accent-text: #fff;
+  --success: #245b35;
+  --success-bg: #e6f1e9;
+  --danger: #8e2939;
+  --danger-bg: #f9e9ec;
+  --warning: #72500d;
+  --warning-bg: #f6eed9;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  font-size: 100%;
+  scroll-padding-top: var(--s4);
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--text-body) / 1.5 var(--font);
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input,
+select,
+summary {
+  font: inherit;
+}
+button,
+input,
+select {
+  border-radius: var(--radius-small);
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+button,
+select,
+input:not([type="checkbox"]) {
+  min-height: var(--target);
+}
+button {
+  padding: var(--s1) var(--s3);
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--control-border);
+  font-size: var(--text-small);
+}
+button:hover,
+summary:hover {
+  background: var(--raised);
+}
+button:active {
+  background: var(--line);
+}
+button:disabled {
+  cursor: default;
+  color: var(--muted);
+  border-color: var(--line);
+  background: transparent;
+}
+button.primary {
+  color: var(--accent-text);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+button.primary:hover {
+  background: color-mix(in srgb, var(--accent), var(--text) 10%);
+}
+button.primary:active {
+  background: color-mix(in srgb, var(--accent), var(--bg) 10%);
+}
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  color: var(--text);
+  padding: var(--s1) var(--s2);
+  font-size: var(--text-body);
+}
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+:disabled:focus-visible {
+  outline-color: var(--accent);
+}
+button,
+a,
+input,
+select,
+summary {
+  scroll-margin: var(--s4);
+}
+label {
+  display: block;
+  font-size: var(--text-small);
+  margin-bottom: var(--s1);
+}
+p {
+  margin: 0 0 var(--s3);
+}
+h1,
+h2 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.25;
+}
+h1 {
+  font-size: var(--text-title);
+}
+h2 {
+  font-size: var(--text-heading);
+}
+a {
+  color: var(--accent);
+}
+.muted,
+.optional {
+  color: var(--muted);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link {
+  position: fixed;
+  top: var(--s2);
+  left: var(--s2);
+  z-index: 10;
+  padding: var(--s2) var(--s4);
+  background: var(--accent);
+  color: var(--accent-text);
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s6);
+  padding: 0 var(--s4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.wordmark {
+  font-weight: 600;
+  font-size: var(--text-heading);
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--s2);
+  min-height: 2.75rem;
+  text-decoration: none;
+  color: var(--muted);
+  font-size: var(--text-small);
+  border-bottom: 2px solid transparent;
+}
+nav a:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+nav a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.prototype-label {
+  margin-left: auto;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.launch-rail {
+  background: var(--surface);
+  padding: var(--s4);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.launch-rail h2 {
+  margin-bottom: var(--s3);
+}
+.launch-rail input,
+.launch-rail select {
+  margin-bottom: var(--s3);
+}
+.launch-rail details {
+  margin: var(--s1) 0 var(--s3);
+}
+summary {
+  min-height: var(--target);
+  padding: var(--s2) 0;
+  font-size: var(--text-small);
+}
+.launch-rail details[open] summary {
+  margin-bottom: var(--s2);
+}
+.launch-summary {
+  border-top: 1px solid var(--line);
+  padding: var(--s3) 0;
+}
+.launch-summary strong,
+.launch-summary span {
+  display: block;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.launch-summary span {
+  color: var(--muted);
+  margin-top: var(--s1);
+}
+.launch-button {
+  width: 100%;
+  min-height: 2.75rem;
+  font-size: var(--text-body);
+}
+#cancel-launch {
+  width: 100%;
+  margin-top: var(--s2);
+}
+.sample-note,
+.rail-note {
+  font-size: var(--text-small);
+  color: var(--muted);
+  margin: var(--s2) 0 0;
+}
+.groups-section {
+  margin-top: var(--s6);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--s2);
+}
+.text-button {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+#groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+#groups button {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  border-color: transparent;
+  padding: var(--s2);
+}
+#groups button[aria-pressed="true"] {
+  background: var(--raised);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+#groups .group-count {
+  margin-left: var(--s3);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rail-note {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+  margin-top: var(--s6);
+}
+main {
+  padding: var(--s4);
+  min-width: 0;
+}
+.page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  margin-bottom: var(--s4);
+}
+.page-heading p {
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin: var(--s1) 0 0;
+}
+.table-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+.search-field {
+  flex: 1 1 14rem;
+}
+.table-controls > div:not(.search-field) {
+  flex: 0 1 9rem;
+}
+.utility-menu {
+  position: relative;
+  margin-left: auto;
+}
+.utility-menu summary {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-small);
+  padding: var(--s1) var(--s3);
+}
+.menu-content {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  top: calc(100% + var(--s1));
+  width: 15rem;
+  padding: var(--s2);
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  border-radius: var(--radius-medium);
+}
+.menu-content button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  border-color: transparent;
+}
+.selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2);
+  margin-bottom: var(--s3);
+  background: var(--raised);
+  font-size: var(--text-small);
+}
+.selection-bar > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.danger-text {
+  color: var(--danger);
+}
+.table-scroll {
+  overflow-x: auto;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  scrollbar-gutter: stable;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 44rem;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+th {
+  color: var(--muted);
+  text-align: left;
+  font-weight: 400;
+  padding: var(--s2);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+td {
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+tbody tr:hover {
+  background: var(--surface);
+}
+tbody tr.selected {
+  background: var(--raised);
+}
+.check-col {
+  width: 2.75rem;
+}
+.check-hit {
+  width: 2.25rem;
+  height: 2.5rem;
+  margin: 0;
+  display: grid;
+  place-items: center;
+}
+.account-name {
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.account-handle {
+  display: block;
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.session {
+  white-space: nowrap;
+}
+.session.ready {
+  color: var(--success);
+}
+.session.expired,
+.session.failed {
+  color: var(--danger);
+}
+.session.running {
+  color: var(--accent);
+}
+.session.unchecked {
+  color: var(--muted);
+}
+.session-button {
+  padding: var(--s1) var(--s2);
+  border-color: transparent;
+  margin-left: calc(-1 * var(--s2));
+  color: var(--danger);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.number {
+  text-align: right;
+  white-space: nowrap;
+}
+.last-used {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.actions-col {
+  width: 4rem;
+}
+.row-action {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.table-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s3);
+  padding-top: var(--s3);
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.empty-state {
+  padding: var(--s8) var(--s4);
+  border-top: 1px solid var(--line);
+}
+.empty-state h2 {
+  margin-bottom: var(--s2);
+}
+.empty-state p {
+  color: var(--muted);
+  max-width: 55ch;
+}
+.notice,
+.error-summary {
+  padding: var(--s3);
+  margin-bottom: var(--s3);
+  border: 1px solid var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: var(--text-small);
+}
+.notice span {
+  display: block;
+}
+.error-summary {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.error-summary a {
+  color: inherit;
+}
+.error-summary ul {
+  padding-left: var(--s4);
+  margin: var(--s2) 0 0;
+}
+.field-error {
+  color: var(--danger);
+  font-size: var(--text-small);
+  margin: var(--s1) 0 var(--s3);
+}
+[aria-invalid="true"] {
+  border-color: var(--danger) !important;
+}
+.app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  border-top: 1px solid var(--line);
+  padding: var(--s3) var(--s4);
+  background: var(--surface);
+  font-size: var(--text-small);
+}
+#feedback {
+  flex: 1 1 20rem;
+}
+.scenario-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.scenario-control label {
+  margin: 0;
+}
+.scenario-control select {
+  width: auto;
+  font-size: var(--text-small);
+}
+.settings-field {
+  max-width: 24rem;
+  margin: var(--s4) 0;
+}
+.place-list,
+.activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.place-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s4) 0;
+  border-bottom: 1px solid var(--line);
+}
+.place-list p {
+  font-size: var(--text-small);
+  color: var(--muted);
+  margin: var(--s1) 0 0;
+}
+.activity-list li {
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.activity-list time {
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin-right: var(--s3);
+}
+.activity-list + button {
+  margin-top: var(--s4);
+}
+dialog {
+  padding: var(--s4);
+  width: 32rem;
+  max-width: calc(100% - var(--s4));
+  max-height: calc(100dvh - var(--s4));
+  overflow-y: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-large);
+}
+dialog::backdrop {
+  background: #0009;
+}
+.dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s4);
+  margin-bottom: var(--s4);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+#dialog-content input,
+#dialog-content select {
+  margin-bottom: var(--s3);
+}
+#dialog-content p {
+  max-width: 60ch;
+}
+#dialog-content ul {
+  padding-left: var(--s4);
+}
+html[data-density="compact"] td {
+  padding-top: var(--s1);
+  padding-bottom: var(--s1);
+}
+@media (min-width: 60rem) {
+  .workspace {
+    grid-template-columns: 17rem minmax(0, 1fr);
+    min-height: calc(100dvh - 8rem);
+  }
+  .launch-rail {
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+  main {
+    padding: var(--s4) var(--s6);
+  }
+  .table-scroll {
+    max-height: 65dvh;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 36rem) {
+  .app-header {
+    gap: 0 var(--s3);
+  }
+  .prototype-label {
+    width: 100%;
+    padding-bottom: var(--s2);
+    margin-left: 0;
+  }
+  .wordmark {
+    display: none;
+  }
+  nav {
+    gap: 0;
+  }
+  nav a {
+    padding-left: var(--s2);
+    padding-right: var(--s2);
+  }
+  .page-heading {
+    align-items: start;
+  }
+  .table-controls > div:not(.search-field),
+  .table-controls > .search-field {
+    flex: 1 1 100%;
+  }
+  .utility-menu {
+    margin-left: 0;
+  }
+  .place-list li {
+    align-items: start;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  nav a[aria-current="page"],
+  #groups button[aria-pressed="true"] {
+    border: 1px solid Highlight;
+  }
+  tr.selected {
+    outline: 1px solid Highlight;
+  }
+}
+
+</style>
+    
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to accounts</a>
+    <header class="app-header">
+      <span class="wordmark">orbit</span>
+      <nav aria-label="Main navigation">
+        <a href="#accounts" data-view="accounts">Accounts</a>
+        <a href="#places" data-view="places">Places</a>
+        <a href="#activity" data-view="activity">Activity</a>
+        <a href="#settings" data-view="settings">Settings</a>
+      </nav>
+      <span class="prototype-label">Prototype / sample data</span>
+    </header>
+    <div class="workspace">
+      <aside class="launch-rail" aria-label="Launch settings and groups">
+        <form id="launch-form" novalidate>
+          <h2>Launch</h2>
+          <div
+            id="launch-errors"
+            class="error-summary"
+            tabindex="-1"
+            hidden
+          ></div>
+          <label for="experience">Experience</label>
+          <select id="experience" name="experience">
+            <option value="189707">Saved experience</option>
+            <option value="workshop">Workshop island (sample)</option>
+            <option value="custom">Enter a place ID</option>
+          </select>
+          <div id="custom-place-field" hidden>
+            <label for="place-id">Place ID</label>
+            <input
+              id="place-id"
+              name="placeId"
+              inputmode="numeric"
+              autocomplete="off"
+              aria-describedby="place-error"
+            />
+            <p id="place-error" class="field-error" hidden></p>
+          </div>
+          <details id="launch-options">
+            <summary>Server and launch options</summary>
+            <label for="launch-mode">Launch mode</label>
+            <select id="launch-mode" name="mode">
+              <option value="game">Public experience</option>
+              <option value="private">Private server</option>
+              <option value="follow">Follow a user</option>
+            </select>
+            <div id="follow-field" hidden>
+              <label for="user-id">User ID</label
+              ><input
+                id="user-id"
+                inputmode="numeric"
+                aria-describedby="user-error"
+              />
+              <p id="user-error" class="field-error" hidden></p>
+            </div>
+            <div id="server-field">
+              <label for="server-code"
+                >Server code <span class="optional">(optional)</span></label
+              ><input
+                id="server-code"
+                autocomplete="off"
+                aria-describedby="server-error"
+              />
+              <p id="server-error" class="field-error" hidden></p>
+            </div>
+            <label for="launch-delay">Seconds between launches</label
+            ><input
+              id="launch-delay"
+              type="number"
+              min="1"
+              max="60"
+              value="8"
+              aria-describedby="delay-error"
+            />
+            <p id="delay-error" class="field-error" hidden></p>
+          </details>
+          <div class="launch-summary">
+            <strong id="selection-summary">No accounts selected</strong
+            ><span id="destination-summary">Saved experience</span>
+          </div>
+          <button
+            class="primary launch-button"
+            id="launch-button"
+            type="submit"
+          >
+            Launch accounts
+          </button>
+          <button id="cancel-launch" type="button" hidden>
+            Cancel demo queue
+          </button>
+          <p class="sample-note">Launches are simulated in this prototype.</p>
+        </form>
+        <section class="groups-section" aria-labelledby="groups-title">
+          <div class="section-heading">
+            <h2 id="groups-title">Groups</h2>
+            <button type="button" id="new-group" class="text-button">
+              Add group
+            </button>
+          </div>
+          <div id="groups"></div>
+        </section>
+        <p class="rail-note">Your current Orbit app is unchanged.</p>
+      </aside>
+      <main id="main" tabindex="-1">
+        <div class="page-heading">
+          <div>
+            <h1 id="page-title">Accounts</h1>
+            <p id="page-caption"></p>
+          </div>
+          <button id="add-account" type="button">Add account</button>
+        </div>
+        <section id="accounts-view" aria-label="Account list">
+          <div class="table-controls">
+            <div class="search-field">
+              <label for="account-search">Find an account</label
+              ><input
+                type="search"
+                id="account-search"
+                autocomplete="off"
+                placeholder="Name, username or group"
+              />
+            </div>
+            <div>
+              <label for="account-sort">Sort by</label
+              ><select id="account-sort">
+                <option value="name">Name</option>
+                <option value="recent">Last used</option>
+                <option value="balance">Robux</option>
+              </select>
+            </div>
+            <details class="utility-menu">
+              <summary>Account tools</summary>
+              <div class="menu-content">
+                <button type="button" data-action="refresh">
+                  Check sample sessions</button
+                ><button type="button" data-action="import">
+                  Import example accounts</button
+                ><button type="button" data-action="export">
+                  Export sample data
+                </button>
+              </div>
+            </details>
+          </div>
+          <div id="offline-message" class="notice" hidden>
+            <strong>Offline preview</strong
+            ><span
+              >Account data is still available. A real session check would need
+              a connection.</span
+            >
+          </div>
+          <div class="selection-bar" id="selection-bar" hidden>
+            <span id="selected-count"></span>
+            <div>
+              <button type="button" data-action="edit-selected">
+                Edit account</button
+              ><button type="button" data-action="move">Move to group</button
+              ><button type="button" data-action="remove" class="danger-text">
+                Remove accounts
+              </button>
+            </div>
+          </div>
+          <p id="loading-message" role="status" hidden>
+            Loading sample accounts…
+          </p>
+          <div
+            class="table-scroll"
+            role="region"
+            id="table-scroll"
+            tabindex="0"
+            aria-label="Accounts table, scroll horizontally if needed"
+          >
+            <table>
+              <caption class="sr-only">
+                Sample accounts. Select accounts to build a launch queue.
+              </caption>
+              <thead>
+                <tr>
+                  <th class="check-col">
+                    <label class="check-hit"
+                      ><input
+                        type="checkbox"
+                        id="select-page"
+                        aria-label="Select accounts on this page"
+                    /></label>
+                  </th>
+                  <th>Account</th>
+                  <th>Session</th>
+                  <th>Group</th>
+                  <th class="number">Robux</th>
+                  <th>Last used</th>
+                  <th class="actions-col">
+                    <span class="sr-only">Account actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="account-rows"></tbody>
+            </table>
+          </div>
+          <div id="empty-state" class="empty-state" hidden>
+            <h2 id="empty-title"></h2>
+            <p id="empty-copy"></p>
+            <button type="button" id="empty-action"></button>
+          </div>
+          <div class="table-footer">
+            <span id="result-count"></span>
+            <div class="pagination">
+              <button type="button" id="previous-page">Previous</button
+              ><span id="page-count"></span
+              ><button type="button" id="next-page">Next</button>
+            </div>
+          </div>
+        </section>
+        <section
+          id="places-view"
+          aria-label="Sample experiences"
+          hidden
+        ></section>
+        <section
+          id="activity-view"
+          aria-label="Prototype activity"
+          hidden
+        ></section>
+        <section id="settings-view" aria-label="Prototype preferences" hidden>
+          <h2>Appearance</h2>
+          <div class="settings-field">
+            <label for="theme">Theme</label
+            ><select id="theme">
+              <option value="blue">Dark / blue</option>
+              <option value="violet">Dark / violet</option>
+              <option value="light">Light</option>
+              <option value="system">Use system preference</option>
+            </select>
+          </div>
+          <div class="settings-field">
+            <label for="density">Row spacing</label
+            ><select id="density">
+              <option value="comfortable">Comfortable</option>
+              <option value="compact">Compact</option>
+            </select>
+          </div>
+          <p class="muted">These preferences affect only this prototype.</p>
+        </section>
+      </main>
+    </div>
+    <footer class="app-footer">
+      <span id="feedback" role="status" aria-live="polite"
+        >Sample data loaded. No connection to Roblox.</span
+      ><button id="undo" type="button" hidden>Undo removal</button>
+      <div class="scenario-control">
+        <label for="scenario">Preview state</label
+        ><select id="scenario">
+          <option value="mixed">Mixed accounts</option>
+          <option value="empty">No accounts</option>
+          <option value="expired">Expired sessions</option>
+          <option value="offline">Offline</option>
+          <option value="loading">Loading</option>
+          <option value="large">5,000 accounts</option>
+        </select>
+      </div>
+    </footer>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <form id="dialog-form" novalidate>
+        <div class="dialog-heading">
+          <h2 id="dialog-title"></h2>
+          <button type="button" id="close-dialog">Close</button>
+        </div>
+        <div id="dialog-content"></div>
+        <p
+          id="dialog-error"
+          class="field-error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        ></p>
+        <div class="dialog-actions">
+          <button type="button" id="cancel-dialog">Cancel</button
+          ><button id="dialog-submit" type="submit">Save changes</button>
+        </div>
+      </form>
+    </dialog>
+  <script>
+"use strict";
+const $ = (selector) => document.querySelector(selector);
+const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const seed = [
+  ["Kestrel", "kestrel_workshop", "Building", "ready", 184, 0],
+  ["Sora", "sora_builds", "Building", "running", 0, 0],
+  ["Quiet birch", "quiet_birch", "", "unchecked", null, 3],
+  ["Mina's test account", "mina_test_04", "Building", "expired", null, 12],
+  ["Night bus", "night_bus_7", "Trading", "ready", 1264, 1],
+  ["Ayo", "ayo_studio", "Building", "ready", 43, 4],
+  [
+    "An unusually long display name for checking the account column",
+    "long_account_name_for_layout_checks",
+    "",
+    "unchecked",
+    null,
+    17,
+  ],
+  ["Fern", "fern_archive", "Archive", "expired", 0, 46],
+  ["Renée", "renee_makes", "Trading", "ready", 508, 2],
+  ["Niko", "niko_alt_2", "", "unchecked", null, null],
+  ["Lumen", "lumen_afterhours", "Trading", "ready", 19267, 6],
+  ["Zee", "zee_03", "Building", "ready", 7, 0],
+  ["Paper kite", "paper_kite", "Archive", "unchecked", null, 31],
+  ["Haru", "haru_smallworld", "", "expired", null, 8],
+  ["Theo / mobile", "theo_mobile", "", "ready", 92, 5],
+  ["April rain", "april_rain_86", "Archive", "ready", 0, 61],
+  ["Özlem", "ozlem_models", "Building", "unchecked", null, null],
+  ["Rook", "rook_trade", "Trading", "ready", 328, 1],
+];
+let serial = 0;
+function makeAccounts(count = seed.length) {
+  return Array.from({ length: count }, (_, i) => {
+    const [display, username, group, session, balance, days] =
+      seed[i % seed.length];
+    return {
+      id: String(++serial),
+      display,
+      username: username + (i >= seed.length ? `_${i + 1}` : ""),
+      group,
+      session,
+      balance,
+      lastUse: days == null ? null : Date.now() - days * 86400000,
+    };
+  });
+}
+let accounts = makeAccounts();
+let groups = new Set(accounts.map((a) => a.group).filter(Boolean));
+let selected = new Set();
+let activity = [];
+let removed = null;
+let queueToken = 0;
+let queueRunning = false;
+let scenario = "mixed";
+let pageNumber = 1;
+let view = "accounts";
+let query = "";
+let groupFilter = "all";
+let sort = "name";
+let lastTrigger = null;
+let dialogAction = null;
+const pageSize = 25;
+const sessionLabels = {
+  ready: "Ready",
+  running: "Running",
+  expired: "Sign-in required",
+  unchecked: "Not checked",
+  launching: "Demo launching",
+  failed: "Launch failed",
+};
+
+function readLocation() {
+  const params = new URLSearchParams(location.search);
+  view = ["accounts", "places", "activity", "settings"].includes(
+    params.get("view"),
+  )
+    ? params.get("view")
+    : "accounts";
+  query = params.get("q") || "";
+  groupFilter = params.get("group") || "all";
+  sort = ["name", "recent", "balance"].includes(params.get("sort"))
+    ? params.get("sort")
+    : "name";
+  pageNumber = Math.max(1, Number(params.get("page")) || 1);
+  $("#account-search").value = query;
+  $("#account-sort").value = sort;
+}
+function saveLocation(push = false) {
+  const url = new URL(location.href);
+  url.search = "";
+  if (view !== "accounts") url.searchParams.set("view", view);
+  if (query) url.searchParams.set("q", query);
+  if (groupFilter !== "all") url.searchParams.set("group", groupFilter);
+  if (sort !== "name") url.searchParams.set("sort", sort);
+  if (pageNumber > 1) url.searchParams.set("page", String(pageNumber));
+  url.hash = "";
+  try {
+    history[push ? "pushState" : "replaceState"](null, "", url);
+  } catch {}
+}
+function feedback(message) {
+  $("#feedback").textContent = message;
+}
+function log(message) {
+  activity.unshift({ time: new Date(), message });
+  feedback(message);
+  if (view === "activity") renderActivity();
+}
+function filteredAccounts() {
+  const needle = query.trim().toLocaleLowerCase("en-GB");
+  return accounts
+    .filter(
+      (a) =>
+        (groupFilter === "all" ||
+          (groupFilter === "none"
+            ? !a.group
+            : a.group === groupFilter.slice(6))) &&
+        `${a.display} ${a.username} ${a.group}`
+          .toLocaleLowerCase("en-GB")
+          .includes(needle),
+    )
+    .sort((a, b) =>
+      sort === "recent"
+        ? (b.lastUse || 0) - (a.lastUse || 0)
+        : sort === "balance"
+          ? (b.balance ?? -1) - (a.balance ?? -1)
+          : a.display.localeCompare(b.display, "en-GB"),
+    );
+}
+function currentRows() {
+  const filtered = filteredAccounts();
+  return filtered.slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
+}
+function dateLabel(value) {
+  if (!value) return "Never";
+  const days = Math.floor((Date.now() - value) / 86400000);
+  return days === 0
+    ? "Today"
+    : days === 1
+      ? "Yesterday"
+      : new Intl.DateTimeFormat("en-GB", {
+          day: "numeric",
+          month: "short",
+        }).format(value);
+}
+function sessionMarkup(account) {
+  const label = sessionLabels[account.session] || "Not checked";
+  if (account.session === "expired" || account.session === "failed") {
+    return `<button class="session-button" data-action="session" data-id="${account.id}" aria-label="${esc(label)} for ${esc(account.display)}">${esc(label)}</button>`;
+  }
+  return `<span class="session ${esc(account.session)}">${esc(label)}</span>`;
+}
+function renderGroups() {
+  if (
+    groupFilter !== "all" &&
+    groupFilter !== "none" &&
+    !groups.has(groupFilter.slice(6))
+  )
+    groupFilter = "all";
+  const rows = groups.size
+    ? [
+        ["all", "All accounts", accounts.length],
+        ...[...groups]
+          .sort()
+          .map((g) => [
+            "group:" + g,
+            g,
+            accounts.filter((a) => a.group === g).length,
+          ]),
+      ]
+    : [["all", "No group", accounts.length]];
+  if (groups.size && accounts.some((a) => !a.group))
+    rows.push(["none", "No group", accounts.filter((a) => !a.group).length]);
+  $("#groups").innerHTML = rows
+    .map(
+      ([value, label, count]) =>
+        `<button type="button" data-group="${esc(value)}" aria-pressed="${groupFilter === value}"><span>${esc(label)}</span><span class="group-count">${count.toLocaleString("en-GB")}</span></button>`,
+    )
+    .join("");
+}
+function renderAccounts() {
+  const focusedSelection = document.activeElement?.dataset.select;
+  const filtered = filteredAccounts();
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  pageNumber = Math.min(pageNumber, pages);
+  const rows = currentRows();
+  $("#account-rows").innerHTML = rows
+    .map(
+      (a) => `<tr class="${selected.has(a.id) ? "selected" : ""}">
+    <td><label class="check-hit"><input type="checkbox" data-select="${a.id}" aria-label="Select ${esc(a.display)}" ${selected.has(a.id) ? "checked" : ""}></label></td>
+    <td><div class="account-name" title="${esc(a.display)}">${esc(a.display)}</div><span class="account-handle" title="@${esc(a.username)}">@${esc(a.username)}</span></td>
+    <td>${sessionMarkup(a)}</td><td>${esc(a.group || "No group")}</td><td class="number ${a.balance == null ? "muted" : ""}">${a.balance == null ? "Unknown" : a.balance.toLocaleString("en-GB") + " R$"}</td>
+    <td class="last-used">${dateLabel(a.lastUse)}</td><td><button type="button" class="row-action" data-action="edit" data-id="${a.id}" aria-label="Edit ${esc(a.display)}">Edit</button></td></tr>`,
+    )
+    .join("");
+  const empty = filtered.length === 0;
+  $("#table-scroll").hidden = empty || scenario === "loading";
+  $("#empty-state").hidden = !empty || scenario === "loading";
+  $("#loading-message").hidden = scenario !== "loading";
+  $("#offline-message").hidden = scenario !== "offline";
+  $("#empty-title").textContent = accounts.length
+    ? "No matching accounts"
+    : "No accounts yet";
+  $("#empty-copy").textContent = accounts.length
+    ? "Try another name or clear the filters."
+    : "Add a sample account to try selection and launch settings.";
+  $("#empty-action").textContent = accounts.length
+    ? "Clear filters"
+    : "Add sample account";
+  $("#result-count").textContent =
+    scenario === "loading"
+      ? "Waiting for sample data"
+      : empty
+        ? "0 accounts"
+        : `${(pageNumber - 1) * pageSize + 1}–${Math.min(pageNumber * pageSize, filtered.length)} of ${filtered.length.toLocaleString("en-GB")} accounts`;
+  $("#page-count").textContent = `Page ${pageNumber} of ${pages}`;
+  $("#previous-page").disabled = pageNumber <= 1 || scenario === "loading";
+  $("#next-page").disabled = pageNumber >= pages || scenario === "loading";
+  const checked = rows.filter((a) => selected.has(a.id)).length;
+  $("#select-page").checked = rows.length > 0 && checked === rows.length;
+  $("#select-page").indeterminate = checked > 0 && checked < rows.length;
+  $("#select-page").disabled = !rows.length;
+  $("#selection-bar").hidden = !selected.size;
+  $("#selected-count").textContent = `${selected.size} selected`;
+  const editButton = $('[data-action="edit-selected"]');
+  editButton.hidden = selected.size !== 1;
+  renderGroups();
+  renderSelection();
+  saveLocation();
+  if (focusedSelection)
+    document
+      .querySelector(`[data-select="${focusedSelection}"]`)
+      ?.focus({ preventScroll: true });
+}
+function destination() {
+  if ($("#launch-mode").value === "follow")
+    return $("#user-id").value
+      ? `Follow user ${$("#user-id").value}`
+      : "Choose a user to follow";
+  if ($("#experience").value === "custom")
+    return $("#place-id").value
+      ? `Place ${$("#place-id").value}`
+      : "Enter a place ID";
+  return $("#experience").selectedOptions[0].textContent;
+}
+function renderSelection() {
+  const names = accounts
+    .filter((a) => selected.has(a.id))
+    .map((a) => a.display);
+  $("#selection-summary").textContent = names.length
+    ? names.length === 1
+      ? names[0]
+      : `${names.length} accounts selected`
+    : "No accounts selected";
+  $("#destination-summary").textContent = destination();
+  $("#launch-button").textContent = queueRunning
+    ? "Demo queue running"
+    : names.length
+      ? `Launch ${names.length} account${names.length === 1 ? "" : "s"}`
+      : "Launch accounts";
+  $("#launch-button").disabled = queueRunning;
+  $("#cancel-launch").hidden = !queueRunning;
+}
+function renderView() {
+  document.querySelectorAll("[data-view]").forEach((a) => {
+    if (a.dataset.view === view) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  ["accounts", "places", "activity", "settings"].forEach((v) => {
+    $(`#${v}-view`).hidden = v !== view;
+  });
+  $("#page-title").textContent = {
+    accounts: "Accounts",
+    places: "Places",
+    activity: "Activity",
+    settings: "Settings",
+  }[view];
+  $("#page-caption").textContent = {
+    accounts: `${accounts.length.toLocaleString("en-GB")} sample accounts`,
+    places: "Example destinations. No Roblox requests.",
+    activity: "Actions taken in this prototype only.",
+    settings: "Local preferences for this preview.",
+  }[view];
+  $("#add-account").hidden = view !== "accounts";
+  if (view === "activity") renderActivity();
+  if (view === "places") renderPlaces();
+  renderAccounts();
+}
+function go(next) {
+  if (view !== next) {
+    view = next;
+    saveLocation(true);
+  }
+  renderView();
+}
+function renderPlaces() {
+  $("#places-view").innerHTML =
+    `<ul class="place-list"><li><div><strong>Saved experience</strong><p>Place ID 189707. Included from the Orbit brief.</p></div><button type="button" data-place="189707">Choose experience</button></li><li><div><strong>Workshop island</strong><p>Fictional sample destination for this prototype.</p></div><button type="button" data-place="workshop">Choose experience</button></li></ul>`;
+}
+function renderActivity() {
+  $("#activity-view").innerHTML = activity.length
+    ? `<ol class="activity-list">${activity.map((a) => `<li><time datetime="${a.time.toISOString()}">${new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(a.time)}</time>${esc(a.message)}</li>`).join("")}</ol><button type="button" data-action="clear-activity">Clear activity</button>`
+    : `<div class="empty-state"><h2>No prototype activity yet</h2><p>Sample edits and simulated launches will appear here.</p><button type="button" data-action="go-accounts">View accounts</button></div>`;
+}
+function openDialog(title, content, submitLabel, action) {
+  lastTrigger = document.activeElement;
+  $("#dialog-title").textContent = title;
+  $("#dialog-content").innerHTML = content;
+  $("#dialog-submit").textContent = submitLabel;
+  $("#dialog-error").hidden = true;
+  dialogAction = action;
+  $("#dialog").showModal();
+  $("#dialog-content input, #dialog-content select")?.focus();
+}
+function closeDialog() {
+  $("#dialog").close();
+}
+function dialogError(text, fieldId) {
+  const node = $("#dialog-error");
+  node.textContent = text;
+  node.hidden = false;
+  node.focus();
+  if (fieldId) {
+    const input = $(`#${fieldId}`);
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", "dialog-error");
+  }
+  return false;
+}
+function editAccount(id) {
+  const account = accounts.find((a) => a.id === id);
+  if (!account) return;
+  openDialog(
+    "Edit sample account",
+    `<label for="edit-name">Display name</label><input id="edit-name" value="${esc(account.display)}" autocomplete="off"><label for="edit-group">Group</label><select id="edit-group"><option value="">No group</option>${[
+      ...groups,
+    ]
+      .sort()
+      .map(
+        (g) =>
+          `<option ${account.group === g ? "selected" : ""}>${esc(g)}</option>`,
+      )
+      .join(
+        "",
+      )}</select><p class="muted">Username: @${esc(account.username)}</p>`,
+    "Save changes",
+    () => {
+      if (!$("#edit-name").value.trim())
+        return dialogError("Enter a display name.", "edit-name");
+      account.display = $("#edit-name").value.trim();
+      account.group = $("#edit-group").value;
+      log(`Saved sample account ${account.display}.`);
+      renderView();
+      return true;
+    },
+  );
+}
+function addAccount() {
+  openDialog(
+    "Add sample account",
+    `<p class="muted">This adds a sample row. No sign-in or password is needed.</p><label for="new-name">Display name</label><input id="new-name" autocomplete="off" maxlength="80"><label for="new-username">Username</label><input id="new-username" autocomplete="off" aria-describedby="username-help"><p id="username-help" class="muted">Use 3–40 letters, numbers or underscores.</p>`,
+    "Add sample account",
+    () => {
+      const display = $("#new-name").value.trim(),
+        username = $("#new-username").value.trim();
+      if (!display) return dialogError("Enter a display name.", "new-name");
+      if (!/^[A-Za-z0-9_]{3,40}$/.test(username))
+        return dialogError(
+          "Use 3–40 letters, numbers or underscores for the username.",
+          "new-username",
+        );
+      if (
+        accounts.some(
+          (a) => a.username.toLowerCase() === username.toLowerCase(),
+        )
+      )
+        return dialogError(
+          "That sample username is already listed. Choose a different username.",
+          "new-username",
+        );
+      accounts.push({
+        id: String(++serial),
+        display,
+        username,
+        group: "",
+        session: "unchecked",
+        balance: null,
+        lastUse: null,
+      });
+      query = "";
+      groupFilter = "all";
+      pageNumber = 1;
+      $("#account-search").value = "";
+      log(`Added sample account ${display}.`);
+      renderView();
+      return true;
+    },
+  );
+}
+function manageGroups() {
+  openDialog(
+    "Groups",
+    `<label for="new-group-name">New group name</label><input id="new-group-name" autocomplete="off" maxlength="80">${groups.size ? `<p class="muted">Existing groups: ${[...groups].sort().map(esc).join(", ")}.</p>` : `<p class="muted">No groups yet. Accounts can stay ungrouped.</p>`}`,
+    "Add group",
+    () => {
+      const value = $("#new-group-name").value.trim();
+      if (!value) return dialogError("Enter a group name.", "new-group-name");
+      if (groups.has(value))
+        return dialogError(
+          "A group with that name already exists.",
+          "new-group-name",
+        );
+      groups.add(value);
+      renderGroups();
+      log(`Added sample group ${value}.`);
+      return true;
+    },
+  );
+}
+function perform(action, id) {
+  $(".utility-menu").open = false;
+  if (action === "edit") return editAccount(id);
+  if (action === "edit-selected" && selected.size === 1)
+    return editAccount([...selected][0]);
+  if (action === "session") {
+    const a = accounts.find((a) => a.id === id);
+    return openDialog(
+      "Sign-in required",
+      `<p>The sample session for <strong>${esc(a.display)}</strong> has expired.</p><p>In Orbit, this would open its sign-in window. Here, you can mark the sample session as ready.</p>`,
+      "Mark sample ready",
+      () => {
+        a.session = "ready";
+        renderAccounts();
+        log(`Marked the sample session for ${a.display} ready.`);
+        return true;
+      },
+    );
+  }
+  if (action === "move") {
+    return openDialog(
+      "Move selected accounts",
+      `<p>${selected.size} selected account${selected.size === 1 ? "" : "s"}.</p><label for="move-group">Group</label><select id="move-group"><option value="">No group</option>${[
+        ...groups,
+      ]
+        .sort()
+        .map((g) => `<option>${esc(g)}</option>`)
+        .join("")}</select>`,
+      "Move accounts",
+      () => {
+        const value = $("#move-group").value;
+        accounts.forEach((a) => {
+          if (selected.has(a.id)) a.group = value;
+        });
+        log(
+          `Moved ${selected.size} sample accounts to ${value || "No group"}.`,
+        );
+        renderAccounts();
+        return true;
+      },
+    );
+  }
+  if (action === "remove") {
+    return openDialog(
+      "Remove sample accounts?",
+      `<p>Remove ${selected.size} selected sample account${selected.size === 1 ? "" : "s"} from this preview? You can undo the removal.</p><p>No real Orbit accounts will be changed.</p>`,
+      "Remove sample accounts",
+      () => {
+        removed = accounts.filter((a) => selected.has(a.id));
+        accounts = accounts.filter((a) => !selected.has(a.id));
+        selected.clear();
+        $("#undo").hidden = false;
+        log(
+          `Removed ${removed.length} sample accounts. Undo is available below.`,
+        );
+        renderView();
+        return true;
+      },
+    );
+  }
+  if (action === "import") {
+    return openDialog(
+      "Import example accounts",
+      `<p>Add three fictional accounts to try a partial import.</p><ul><li>Clay / clay_river</li><li>Juniper / juniper_evening</li><li>West / west_window</li></ul><p class="muted">No CSV or real credentials are read by this prototype.</p>`,
+      "Import 3 examples",
+      () => {
+        let added = 0;
+        [
+          ["Clay", "clay_river"],
+          ["Juniper", "juniper_evening"],
+          ["West", "west_window"],
+        ].forEach(([display, username]) => {
+          if (!accounts.some((a) => a.username === username)) {
+            accounts.push({
+              id: String(++serial),
+              display,
+              username,
+              group: "",
+              session: "unchecked",
+              balance: null,
+              lastUse: null,
+            });
+            added++;
+          }
+        });
+        log(`Imported ${added} sample accounts. Existing usernames were kept.`);
+        renderView();
+        return true;
+      },
+    );
+  }
+  if (action === "export") {
+    const blob = new Blob(
+      [JSON.stringify({ prototype: true, accounts }, null, 2)],
+      { type: "application/json" },
+    );
+    const url = URL.createObjectURL(blob),
+      link = document.createElement("a");
+    link.href = url;
+    link.download = "orbit-sample-accounts.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return log(
+      "Exported sample data. No passwords or real account sessions are included.",
+    );
+  }
+  if (action === "refresh") {
+    if (scenario === "offline") {
+      $("#offline-message").hidden = false;
+      return feedback(
+        "Sample session checks paused in the offline preview. Choose Mixed accounts to continue.",
+      );
+    }
+    accounts.forEach((a) => {
+      if ((!selected.size || selected.has(a.id)) && a.session === "unchecked")
+        a.session = "ready";
+    });
+    renderAccounts();
+    return log(
+      "Sample session check finished. Expired samples still need attention.",
+    );
+  }
+  if (action === "clear-activity") {
+    activity = [];
+    renderActivity();
+    feedback("Prototype activity cleared.");
+  }
+  if (action === "go-accounts") go("accounts");
+}
+function fieldError(id, text) {
+  const field = $(`#${id}`),
+    node = $(
+      `#${id === "place-id" ? "place" : id === "user-id" ? "user" : id === "server-code" ? "server" : "delay"}-error`,
+    );
+  field.setAttribute("aria-invalid", text ? "true" : "false");
+  node.textContent = text;
+  node.hidden = !text;
+}
+function launchProblems() {
+  const errors = [];
+  if (!selected.size)
+    errors.push(["table-scroll", "Select at least one account in the table."]);
+  const mode = $("#launch-mode").value;
+  const place =
+    $("#experience").value === "custom"
+      ? $("#place-id").value.trim()
+      : $("#experience").value;
+  if (
+    mode !== "follow" &&
+    $("#experience").value === "custom" &&
+    !/^[1-9]\d*$/.test(place)
+  )
+    errors.push([
+      "place-id",
+      "Enter a place ID using digits greater than zero.",
+    ]);
+  if (mode === "follow" && !/^[1-9]\d*$/.test($("#user-id").value.trim()))
+    errors.push([
+      "user-id",
+      "Enter the user ID to follow, using digits greater than zero.",
+    ]);
+  if (mode === "private" && !$("#server-code").value.trim())
+    errors.push(["server-code", "Enter a private server code."]);
+  const delay = Number($("#launch-delay").value);
+  if (!Number.isInteger(delay) || delay < 1 || delay > 60)
+    errors.push([
+      "launch-delay",
+      "Use a launch delay between 1 and 60 seconds.",
+    ]);
+  const expired = accounts.filter(
+    (a) => selected.has(a.id) && a.session === "expired",
+  );
+  if (expired.length)
+    errors.push([
+      "table-scroll",
+      `${expired.length} selected account${expired.length === 1 ? " needs" : "s need"} sign-in. Open the session message in the table.`,
+    ]);
+  if (scenario === "offline")
+    errors.push([
+      "scenario",
+      "The preview is offline. Choose another preview state before launching.",
+    ]);
+  return errors;
+}
+function showLaunchErrors(errors, focus = false) {
+  ["place-id", "user-id", "server-code", "launch-delay"].forEach((id) =>
+    fieldError(id, errors.find((e) => e[0] === id)?.[1] || ""),
+  );
+  const box = $("#launch-errors");
+  box.hidden = !errors.length;
+  box.innerHTML = errors.length
+    ? `<strong>Before launching</strong><ul>${errors.map(([id, text]) => `<li><a href="#${id}">${esc(text)}</a></li>`).join("")}</ul>`
+    : "";
+  if (
+    errors.some((e) =>
+      ["user-id", "server-code", "launch-delay"].includes(e[0]),
+    )
+  )
+    $("#launch-options").open = true;
+  if (focus && errors.length) box.focus();
+}
+function updateLaunchFields() {
+  $("#custom-place-field").hidden =
+    $("#experience").value !== "custom" || $("#launch-mode").value === "follow";
+  $("#follow-field").hidden = $("#launch-mode").value !== "follow";
+  $("#server-field").hidden = $("#launch-mode").value === "follow";
+  $("#server-field label").innerHTML =
+    $("#launch-mode").value === "private"
+      ? "Private server code"
+      : 'Server code <span class="optional">(optional)</span>';
+  renderSelection();
+}
+function simulateLaunch() {
+  const problems = launchProblems();
+  showLaunchErrors(problems, true);
+  if (problems.length) return;
+  const queue = [...selected],
+    token = ++queueToken;
+  let index = 0;
+  queueRunning = true;
+  renderSelection();
+  log(
+    `Demo queue started for ${queue.length} account${queue.length === 1 ? "" : "s"}. No Roblox clients will open.`,
+  );
+  function next() {
+    if (token !== queueToken) return;
+    if (index === queue.length) {
+      queueRunning = false;
+      renderSelection();
+      log(
+        `Simulated launch finished for ${queue.length} account${queue.length === 1 ? "" : "s"}.`,
+      );
+      return;
+    }
+    const account = accounts.find((a) => a.id === queue[index]);
+    if (!account) {
+      index++;
+      next();
+      return;
+    }
+    account.session = "launching";
+    renderAccounts();
+    feedback(
+      `Demo launch ${index + 1} of ${queue.length}: ${account.display}.`,
+    );
+    setTimeout(() => {
+      if (token !== queueToken) return;
+      account.session = "running";
+      account.lastUse = Date.now();
+      index++;
+      renderAccounts();
+      next();
+    }, 650);
+  }
+  next();
+}
+function cancelQueue() {
+  queueToken++;
+  queueRunning = false;
+  accounts.forEach((a) => {
+    if (a.session === "launching") a.session = "unchecked";
+  });
+  renderAccounts();
+  log("Demo launch queue cancelled. Completed sample launches were kept.");
+}
+function setScenario(next) {
+  queueToken++;
+  queueRunning = false;
+  scenario = next;
+  accounts =
+    next === "empty" || next === "loading"
+      ? []
+      : makeAccounts(next === "large" ? 5000 : seed.length);
+  if (next === "expired")
+    accounts.forEach((a) => {
+      a.session = "expired";
+    });
+  groups = new Set(accounts.map((a) => a.group).filter(Boolean));
+  selected.clear();
+  removed = null;
+  $("#undo").hidden = true;
+  pageNumber = 1;
+  query = "";
+  groupFilter = "all";
+  $("#account-search").value = "";
+  showLaunchErrors([]);
+  renderView();
+  feedback(
+    next === "loading"
+      ? "Loading preview held for inspection. Choose another state to continue."
+      : "Sample preview changed. No real accounts were changed.",
+  );
+}
+function applyTheme() {
+  const choice = $("#theme").value;
+  document.documentElement.dataset.theme =
+    choice === "system"
+      ? matchMedia("(prefers-color-scheme: dark)").matches
+        ? "blue"
+        : "light"
+      : choice;
+  document.documentElement.dataset.density = $("#density").value;
+  try {
+    localStorage.setItem(
+      "orbit-design-prototype-preferences",
+      JSON.stringify({ theme: choice, density: $("#density").value }),
+    );
+  } catch {}
+}
+document.addEventListener("click", (event) => {
+  const nav = event.target.closest("[data-view]");
+  if (nav) {
+    event.preventDefault();
+    go(nav.dataset.view);
+    return;
+  }
+  const group = event.target.closest("[data-group]");
+  if (group) {
+    groupFilter = group.dataset.group;
+    pageNumber = 1;
+    go("accounts");
+    return;
+  }
+  const action = event.target.closest("[data-action]");
+  if (action) perform(action.dataset.action, action.dataset.id);
+  const place = event.target.closest("[data-place]");
+  if (place) {
+    $("#experience").value = place.dataset.place;
+    $("#launch-mode").value = "game";
+    updateLaunchFields();
+    go("accounts");
+    feedback("Sample experience selected. Choose accounts to launch.");
+    $("#experience").focus();
+  }
+  const errorLink = event.target.closest("#launch-errors a");
+  if (errorLink) {
+    event.preventDefault();
+    $(errorLink.getAttribute("href"))?.focus();
+  }
+});
+document.addEventListener("change", (event) => {
+  if (event.target.dataset.select) {
+    event.target.checked
+      ? selected.add(event.target.dataset.select)
+      : selected.delete(event.target.dataset.select);
+    renderAccounts();
+  }
+});
+$("#select-page").addEventListener("change", (event) => {
+  currentRows().forEach((a) => {
+    event.target.checked ? selected.add(a.id) : selected.delete(a.id);
+  });
+  renderAccounts();
+});
+$("#account-search").addEventListener("input", (event) => {
+  query = event.target.value;
+  pageNumber = 1;
+  renderAccounts();
+});
+$("#account-sort").addEventListener("change", (event) => {
+  sort = event.target.value;
+  pageNumber = 1;
+  renderAccounts();
+});
+$("#previous-page").addEventListener("click", () => {
+  pageNumber--;
+  renderAccounts();
+  $("#table-scroll").scrollTop = 0;
+});
+$("#next-page").addEventListener("click", () => {
+  pageNumber++;
+  renderAccounts();
+  $("#table-scroll").scrollTop = 0;
+});
+$("#empty-action").addEventListener("click", () => {
+  if (!accounts.length) addAccount();
+  else {
+    query = "";
+    groupFilter = "all";
+    pageNumber = 1;
+    $("#account-search").value = "";
+    renderAccounts();
+    $("#account-search").focus();
+  }
+});
+$("#add-account").addEventListener("click", addAccount);
+$("#new-group").addEventListener("click", manageGroups);
+$("#dialog-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (dialogAction?.()) closeDialog();
+});
+$("#close-dialog").addEventListener("click", closeDialog);
+$("#cancel-dialog").addEventListener("click", closeDialog);
+$("#dialog").addEventListener("close", () => {
+  const replacement = lastTrigger?.dataset.id
+    ? document.querySelector(
+        `[data-action="${lastTrigger.dataset.action}"][data-id="${lastTrigger.dataset.id}"]`,
+      )
+    : null;
+  const target =
+    lastTrigger?.isConnected && lastTrigger.getClientRects().length
+      ? lastTrigger
+      : replacement || $("#add-account");
+  target?.focus();
+});
+$("#dialog-content").addEventListener("input", (event) => {
+  if (event.target.getAttribute("aria-invalid") === "true") {
+    event.target.removeAttribute("aria-invalid");
+    $("#dialog-error").hidden = true;
+  }
+});
+$("#launch-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!queueRunning) simulateLaunch();
+});
+$("#launch-form").addEventListener("input", (event) => {
+  renderSelection();
+  if (event.target.getAttribute("aria-invalid") === "true")
+    showLaunchErrors(launchProblems());
+});
+$("#launch-form").addEventListener("change", () => {
+  updateLaunchFields();
+  if (!$("#launch-errors").hidden) showLaunchErrors(launchProblems());
+});
+$("#launch-form").addEventListener("focusout", (event) => {
+  if (
+    ["place-id", "user-id", "server-code", "launch-delay"].includes(
+      event.target.id,
+    )
+  ) {
+    const error = launchProblems().find((e) => e[0] === event.target.id);
+    fieldError(event.target.id, error?.[1] || "");
+  }
+});
+$("#cancel-launch").addEventListener("click", cancelQueue);
+$("#undo").addEventListener("click", () => {
+  if (!removed) return;
+  accounts.push(...removed);
+  log(`Restored ${removed.length} sample accounts.`);
+  removed = null;
+  $("#undo").hidden = true;
+  renderView();
+});
+$("#scenario").addEventListener("change", (event) =>
+  setScenario(event.target.value),
+);
+$("#theme").addEventListener("change", applyTheme);
+$("#density").addEventListener("change", applyTheme);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if ($("#theme").value === "system") applyTheme();
+});
+window.addEventListener("popstate", () => {
+  readLocation();
+  renderView();
+});
+try {
+  const prefs = JSON.parse(
+    localStorage.getItem("orbit-design-prototype-preferences") || "null",
+  );
+  if (prefs) {
+    if (["blue", "violet", "light", "system"].includes(prefs.theme))
+      $("#theme").value = prefs.theme;
+    if (["comfortable", "compact"].includes(prefs.density))
+      $("#density").value = prefs.density;
+  }
+} catch {}
+readLocation();
+applyTheme();
+updateLaunchFields();
+renderView();
+
+document.addEventListener("keydown", (event) => {
+  const menu = $(".utility-menu");
+  if (event.key === "Escape" && menu.open && !$("#dialog").open) {
+    menu.open = false;
+    $(".utility-menu summary").focus();
+  }
+});
+
+</script>
+</body>
+</html>

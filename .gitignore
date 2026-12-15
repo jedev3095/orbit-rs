@@ -1,0 +1,13 @@
+/target
+/gpui-app/target/
+/gpui-app/*.exe
+/Orbit*.exe
+
+/ui-tests/node_modules/
+/ui-tests/screenshots/
+/prototypes/design-guide/verification/
+/prototypes/slint-accounts/verification/
+/prototypes/slint-accounts/*.exe
+
+/slint-app/verification/
+/slint-app/*.exe

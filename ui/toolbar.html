@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Toolbar</title><link rel="stylesheet" href="relay.css"><link rel="stylesheet" href="tools.css"><script src="tools.js" defer></script></head>
+<body data-page="toolbar">
+<div class="browser-tab-row"><div id="tabs" class="browser-tabs" role="tablist" aria-label="Browser tabs"></div><button id="new-tab" aria-label="New tab" title="New tab" disabled>+</button></div>
+<form id="navigation" class="browser-navigation" aria-label="Navigate to a website">
+<button type="button" id="back" aria-label="Back" title="Back">←</button><button type="button" id="forward" aria-label="Forward" title="Forward">→</button><button type="button" id="reload">Reload</button>
+<input id="address" type="text" aria-label="Website address" placeholder="Enter a link" autocomplete="off" spellcheck="false"><button type="submit" id="go">Go</button>
+</form>
+<div class="tb browser-actions"><button id="skip" hidden>Skip account</button><button id="stop" hidden>Stop queue</button><button id="saved" disabled>Saved logins</button><button id="capture" class="primary" disabled>Use this account</button><span id="status" role="status"></span></div>
+<p id="detail" class="detail"></p></body></html>

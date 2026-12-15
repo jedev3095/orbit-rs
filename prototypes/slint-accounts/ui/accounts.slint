@@ -1,0 +1,208 @@
+// the bookshelf knows something we don't
+import { LineEdit, ComboBox, CheckBox, ListView, ScrollView, Palette } from "std-widgets.slint";
+
+export struct AccountRow {
+    id: int, display: string, username: string, group: string,
+    status: string, balance: string, last-use: string,
+    selected: bool, needs-login: bool,
+}
+export struct GroupRow { value: string, label: string, count: int, active: bool }
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <color> accent: #9cb9df;
+    in property <bool> large: false;
+    in property <bool> fill: false;
+    callback clicked;
+    horizontal-stretch: root.fill ? 1 : 0;
+    vertical-stretch: 0;
+    min-height: root.large ? 44px : 36px;
+    max-height: root.large ? 44px : 36px;
+    preferred-height: root.large ? 44px : 36px;
+    preferred-width: 112px;
+    min-width: 72px;
+    border-radius: 3px;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? root.accent : root.primary ? root.accent : root.active ? #748092 : #4d5868;
+    background: !root.enabled ? #20252c : root.primary ? root.accent : root.active || mouse.has-hover ? #2b3440 : #20252c;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Text {
+        x: 8px; width: parent.width - 16px; height: parent.height;
+        text: root.text; color: !root.enabled ? #a9b2bf : root.primary ? #162131 : #e6e9ee;
+        font-size: 14px;
+        horizontal-alignment: center; vertical-alignment: center;
+        overflow: elide;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " {
+                root.clicked(); return accept;
+            }
+            return reject;
+        }
+    }
+    mouse := TouchArea {
+        enabled: root.enabled;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+
+export component AccountsWindow inherits Window {
+    title: "Accounts / Slint prototype";
+    preferred-width: 1080px; preferred-height: 720px;
+    min-width: 920px; min-height: 560px;
+    background: #181b20;
+    default-font-family: "Segoe UI";
+    default-font-size: 16px;
+    in property <[AccountRow]> rows;
+    in property <[GroupRow]> groups;
+    in property <string> summary;
+    in property <string> selection-summary: "No accounts selected";
+    in property <string> feedback: "Sample data only. No connection to Roblox.";
+    in property <string> launch-error;
+    in property <int> selected-count;
+    in property <bool> queue-running;
+    in property <bool> can-undo;
+    in property <bool> violet;
+    in-out property <string> search-text;
+    in-out property <string> place-id: "189707";
+    in-out property <string> server-code;
+    in-out property <int> mode-index;
+    in-out property <int> dataset-index;
+    property <color> accent: root.violet ? #c2b5e5 : #9cb9df;
+    callback search-changed(string);
+    callback sort-changed(int);
+    callback select-account(int, bool);
+    callback select-visible(bool);
+    callback choose-group(string);
+    callback change-dataset(int);
+    callback change-theme(bool);
+    callback add-sample;
+    callback refresh-samples;
+    callback remove-selected;
+    callback undo-remove;
+    callback launch-samples;
+    callback cancel-queue;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    VerticalLayout {
+        padding: 0px; spacing: 0px;
+        Rectangle {
+            height: 44px; background: #20252c;
+            HorizontalLayout {
+                padding-left: 20px; padding-right: 20px; spacing: 24px;
+                Text { text: "Accounts"; color: #e6e9ee; font-weight: 600; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
+                Text { text: "Native UI experiment"; color: #a9b2bf; font-size: 14px; vertical-alignment: center; }
+                Text { text: "Prototype / sample data"; color: #a9b2bf; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 0px;
+            Rectangle {
+                width: 256px; background: #20252c;
+                ScrollView {
+                VerticalLayout {
+                    padding: 16px; spacing: 8px;
+                    Text { text: "Launch"; color: #e6e9ee; font-size: 20px; font-weight: 600; height: 28px; }
+                    Text { text: root.mode-index == 2 ? "User ID to follow" : "Place ID"; color: #a9b2bf; font-size: 14px; height: 20px; }
+                    LineEdit { text <=> root.place-id; placeholder-text: "189707"; accessible-label: root.mode-index == 2 ? "User ID to follow" : "Place ID"; }
+                    Text { text: "Server code (optional)"; color: #a9b2bf; font-size: 14px; height: 20px; }
+                    LineEdit { text <=> root.server-code; accessible-label: "Server code"; placeholder-text: "Specific or private server"; }
+                    Text { text: "Launch mode"; color: #a9b2bf; font-size: 14px; height: 20px; }
+                    ComboBox { model: ["Public experience", "Private server", "Follow a user"]; current-index <=> root.mode-index; accessible-label: "Launch mode"; }
+                    Rectangle { height: 1px; background: #38414d; }
+                    Text { text: root.selection-summary; color: #e6e9ee; font-size: 14px; height: 38px; wrap: word-wrap; }
+                    if root.launch-error != "": Text { text: root.launch-error; color: #f0b6ba; font-size: 14px; wrap: word-wrap; height: 48px; }
+                    Action { text: root.queue-running ? "Demo queue running" : root.selected-count == 1 ? "Launch 1 account" : root.selected-count > 0 ? "Launch " + root.selected-count + " accounts" : "Launch accounts"; primary: true; fill: true; large: true; accent: root.accent; enabled: !root.queue-running; clicked => { root.launch-samples(); } }
+                    if root.queue-running: Action { fill: true; text: "Cancel demo queue"; clicked => { root.cancel-queue(); } }
+                    Text { text: "Simulated launches only.\nNo game clients will open."; color: #a9b2bf; font-size: 14px; height: 40px; }
+                    Rectangle { height: 1px; background: #38414d; }
+                    Text { text: "Groups"; color: #e6e9ee; font-size: 16px; font-weight: 600; height: 24px; }
+                    for group in root.groups: Action {
+                        text: group.label + "  (" + group.count + ")";
+                        fill: true; active: group.active; accent: root.accent;
+                        clicked => { root.choose-group(group.value); }
+                    }
+                    Rectangle { vertical-stretch: 1; background: transparent; }
+                }
+                }
+            }
+            Rectangle { width: 1px; background: #38414d; }
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                HorizontalLayout {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Text { text: "Accounts"; color: #e6e9ee; font-size: 24px; font-weight: 600; height: 30px; }
+                        Text { text: root.summary; color: #a9b2bf; font-size: 14px; height: 20px; }
+                    }
+                    Action { text: "Add sample"; accent: root.accent; clicked => { root.add-sample(); } horizontal-stretch: 0; }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    LineEdit { text <=> root.search-text; placeholder-text: "Find an account"; accessible-label: "Find an account"; edited => { root.search-changed(self.text); } }
+                    ComboBox { model: ["Name", "Last used", "Robux"]; width: 128px; accessible-label: "Sort accounts"; selected(value) => { root.sort-changed(self.current-index); } }
+                    Action { text: "Check samples"; clicked => { root.refresh-samples(); } }
+                }
+                if root.selected-count > 0: Rectangle {
+                    height: 44px; background: #2b3440;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 8px;
+                        Text { horizontal-stretch: 1; text: root.selected-count + " selected"; color: #e6e9ee; font-size: 14px; vertical-alignment: center; }
+                        Action { preferred-width: 144px; text: "Remove selected"; clicked => { root.remove-selected(); } }
+                    }
+                }
+                Rectangle { height: 1px; background: #38414d; }
+                HorizontalLayout {
+                    padding-right: 12px; spacing: 12px; height: 28px;
+                    CheckBox { width: 32px; accessible-label: "Select all visible accounts"; toggled => { root.select-visible(self.checked); } }
+                    Text { text: "Account"; color: #a9b2bf; font-size: 14px; }
+                    Text { text: "Session"; color: #a9b2bf; font-size: 14px; width: 140px; }
+                    Text { text: "Group"; color: #a9b2bf; font-size: 14px; width: 84px; }
+                    Text { text: "Robux"; color: #a9b2bf; font-size: 14px; width: 88px; horizontal-alignment: right; }
+                }
+                if root.rows.length == 0: Text { text: root.search-text == "" ? "No accounts in this group." : "No matching accounts. Try another search."; color: #a9b2bf; font-size: 16px; vertical-alignment: center; }
+                account-list := ListView {
+                    vertical-stretch: 1;
+                    for row[index] in root.rows: Rectangle {
+                        height: 60px;
+                        background: row.selected ? #2b3440 : index / 2 == floor(index / 2) ? #181b20 : #1c2026;
+                        HorizontalLayout {
+                            padding-right: 12px; spacing: 12px;
+                            CheckBox { width: 32px; checked: row.selected; accessible-label: "Select " + row.display; toggled => { root.select-account(row.id, self.checked); } }
+                            VerticalLayout {
+                                spacing: 2px; alignment: center;
+                                Text { text: row.display; color: #e6e9ee; font-size: 14px; font-weight: 600; overflow: elide; }
+                                Text { text: "@" + row.username; color: #a9b2bf; font-size: 13px; overflow: elide; }
+                            }
+                            Text { text: row.status; color: row.needs-login ? #f0b6ba : row.status == "Ready" ? #b5d9be : #a9b2bf; font-size: 14px; width: 140px; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.group; color: #a9b2bf; font-size: 14px; width: 84px; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.balance; color: #e6e9ee; font-size: 14px; width: 88px; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 36px; spacing: 12px;
+                    Text { horizontal-stretch: 1; text: "Sample account count"; color: #a9b2bf; font-size: 14px; vertical-alignment: center; }
+                    ComboBox { width: 180px; horizontal-stretch: 0; model: ["18 accounts", "1,000 accounts", "5,000 accounts"]; current-index <=> root.dataset-index; accessible-label: "Sample account count"; selected(value) => { root.change-dataset(self.current-index); } }
+                    Action { text: root.violet ? "Theme: violet" : "Theme: blue"; accent: root.accent; clicked => { root.change-theme(!root.violet); } }
+                }
+            }
+        }
+        Rectangle {
+            height: 44px; background: #20252c;
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 16px; spacing: 12px;
+                Text { text: root.feedback; color: #a9b2bf; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                if root.can-undo: Action { text: "Undo removal"; clicked => { root.undo-remove(); } }
+            }
+        }
+    }
+}

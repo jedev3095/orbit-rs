@@ -1,0 +1,349 @@
+// we went motor racing
+import { Action } from "controls.slint";
+import { LineEdit, TextEdit, ComboBox, CheckBox, ListView, ScrollView, Palette } from "std-widgets.slint";
+export struct AccountRow { id: string, display: string, username: string, group: string, status: string, balance: string, last-use: string, initials: string, selected: bool, error: bool }
+export struct GroupRow { value: string, label: string, count: int, active: bool }
+export struct GameRow { place: string, name: string, detail: string, saved: bool, favorite: bool }
+export struct FormField { label: string, value: string, secret: bool, multiline: bool, toggle: bool }
+export struct FormAction { label: string, action: string }
+export component NativeWindow inherits Window {
+    title: "Accounts / Slint";
+    preferred-width: 1080px; preferred-height: 680px;
+    min-width: 960px; min-height: 600px;
+    default-font-family: "Segoe UI"; default-font-size: 12px;
+    background: #191b1d;
+    in property <[AccountRow]> accounts;
+    in property <[GroupRow]> groups;
+    in property <[GameRow]> games;
+    in property <[GameRow]> recent-games;
+    in property <[FormField]> form-fields;
+    in property <[FormAction]> form-actions;
+    in property <int> total-count;
+    in property <int> running-count;
+    in property <string> account-summary;
+    in property <string> selection-summary;
+    in property <int> selected-count;
+    in property <bool> all-selected;
+    in property <bool> launching;
+    in property <bool> refresh-running;
+    in property <string> refresh-status;
+    in property <string> operation;
+    in property <string> footer;
+    in property <bool> footer-error;
+    in property <bool> verification;
+    in property <string> activity-text;
+    in property <string> api-status;
+    in property <string> password-status;
+    in property <string> backup-status;
+    in property <string> places-status;
+    in property <bool> places-more;
+    in property <bool> places-loading;
+    in property <string> launch-error;
+    in-out property <int> current-view;
+    in-out property <bool> violet;
+    in-out property <string> account-query;
+    in-out property <string> places-query;
+    in-out property <string> place-id;
+    in-out property <string> follow-id;
+    in-out property <string> server-code;
+    in-out property <int> mode-index;
+    in-out property <length> account-scroll-y;
+    in-out property <bool> pref-multi;
+    in-out property <bool> pref-hide;
+    in-out property <bool> pref-windows;
+    in-out property <bool> pref-close;
+    in-out property <bool> pref-api;
+    in-out property <string> pref-port;
+    in-out property <string> pref-delay;
+    in-out property <string> nexus-text;
+    in property <string> form-title;
+    in property <string> form-intro;
+    in property <string> form-error;
+    in property <string> form-result;
+    in property <string> form-submit;
+    in property <bool> form-busy;
+    property <color> accent: root.violet ? #b7a5e5 : #9cb9df;
+    callback action(string,string);
+    callback select-account(string,bool);
+    callback select-visible(bool);
+    callback search-accounts(string);
+    callback sort-accounts(int);
+    callback choose-group(string);
+    callback settings-edited;
+    callback form-field-changed(int,string);
+    callback submit-form;
+    callback cancel-form;
+    callback open-form;
+    callback close-form;
+    open-form => { if !editor.is-open { editor.show(); } }
+    close-form => { editor.close(); }
+    init => { Palette.color-scheme = ColorScheme.dark; }
+    VerticalLayout {
+        padding: 0px; spacing: 0px;
+        Rectangle {
+            height: 52px; background: #202225;
+            HorizontalLayout {
+                padding-left: 18px; padding-right: 16px; spacing: 8px;
+                Text { text: "orbit"; color: #e4e6eb; font-size: 20px; font-weight: 600; width: 58px; vertical-alignment: center; }
+                Action { text: "Accounts"; tab: true; active: root.current-view == 0; width: 74px; accent: root.accent; clicked => { root.current-view = 0; } }
+                Action { text: "Places"; tab: true; active: root.current-view == 1; width: 58px; accent: root.accent; clicked => { root.current-view = 1; } }
+                Action { text: "Account control"; tab: true; active: root.current-view == 2; width: 110px; accent: root.accent; clicked => { root.current-view = 2; } }
+                Action { text: "Activity"; tab: true; active: root.current-view == 3; width: 60px; accent: root.accent; clicked => { root.current-view = 3; } }
+                Action { text: "Settings"; tab: true; active: root.current-view == 4; width: 64px; accent: root.accent; clicked => { root.current-view = 4; } }
+                Text { text: root.footer-error ? root.footer : root.verification ? "Verification data" : root.operation; color: root.footer-error ? #f0b6ba : #a9b2bf; font-size: 11px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: #34373c; }
+        }
+        HorizontalLayout {
+            spacing: 0px;
+            Rectangle {
+                width: 268px; background: #191b1d;
+                VerticalLayout { padding: 0px; spacing: 0px;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 14px; spacing: 8px; alignment: start;
+                            Text { text: "Launch"; color: #e6e9ee; font-size: 12px; font-weight: 600; height: 24px; }
+                            Rectangle { height: 4px; background: transparent; }
+                            Text { text: root.mode-index == 2 ? "User ID to follow" : "Place ID"; color: #a9b2bf; font-size: 12px; height: 16px; }
+                            if root.mode-index != 2: LineEdit { height: 32px; text <=> root.place-id; accessible-label: "Place ID"; placeholder-text: "e.g. 4924922222"; }
+                            if root.mode-index == 2: LineEdit { height: 32px; text <=> root.follow-id; accessible-label: "User ID to follow"; }
+                            HorizontalLayout { height: 16px;
+                                Text { text: root.mode-index == 1 ? "Private server code" : "Server / job ID"; color: #a9b2bf; font-size: 12px; }
+                                Text { text: root.mode-index == 1 ? "" : "optional"; color: #a9b2bf; font-size: 11px; horizontal-alignment: right; }
+                            }
+                            LineEdit { height: 32px; text <=> root.server-code; accessible-label: "Server or private server code"; placeholder-text: "Find a specific server"; }
+                            Text { text: "Launch mode"; color: #a9b2bf; font-size: 12px; height: 16px; }
+                            ComboBox { height: 32px; model: ["Public experience","Private server","Follow a user"]; current-index <=> root.mode-index; accessible-label: "Launch mode"; }
+                            Action { text: root.launching ? "Launching" : "▷  Launch"; primary: true; large: true; fill: true; accent: root.accent; enabled: !root.launching; clicked => { root.action("launch",""); } }
+                            if root.launching: Action { text: "Cancel queued launches"; fill: true; clicked => { root.action("cancelLaunch",""); } }
+                            Text { text: root.selected-count == 0 ? "Select accounts in the table.  " + root.pref-delay + "s delay" : root.selection-summary + " / " + root.pref-delay + "s delay"; color: #a9b2bf; font-size: 11px; height: 24px; overflow: elide; }
+                            if root.launch-error != "": Text { text: root.launch-error; color: #f0b6ba; font-size: 12px; wrap: word-wrap; height: 44px; }
+                            Rectangle { height: 1px; background: #34373c; }
+                            HorizontalLayout { height: 30px;
+                                Text { text: "Groups"; color: #e6e9ee; font-size: 12px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+                                Action { text: "+"; quiet: true; width: 28px; accessible-label: "Manage groups"; clicked => { root.action("groups",""); } }
+                            }
+                            for group in root.groups: Action { compact: true; text: group.label; trailing: group.count; align-left: true; quiet: true; fill: true; active: group.active; accent: root.accent; clicked => { root.choose-group(group.value); } }
+                            Text { text: root.total-count + " accounts    " + root.running-count + " online"; color: #a9b2bf; font-size: 12px; height: 32px; vertical-alignment: center; }
+                            Rectangle { height: 1px; background: #34373c; }
+                            Text { text: "Recent places"; color: #e6e9ee; font-weight: 600; font-size: 12px; height: 22px; vertical-alignment: center; }
+                            for game in root.recent-games: Action { text: game.name; trailing: "→"; align-left: true; quiet: true; fill: true; clicked => { root.action("usePlace",game.place); } }
+                            if root.recent-games.length == 0: Text { text: "No saved places"; color: #a9b2bf; font-size: 11px; height: 24px; }
+                        }
+                    }
+                    Rectangle { height: 1px; background: #34373c; }
+                    Rectangle { height: 42px; Text { x: 14px; width: parent.width - 28px; height: parent.height; text: "Encrypted on this Windows account"; color: #979ea9; font-size: 11px; vertical-alignment: center; } }
+                }
+            }
+            Rectangle { width: 1px; background: #34373c; }
+            VerticalLayout {
+                padding: 18px; spacing: 10px;
+                if root.current-view == 0: VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout { height: 32px; spacing: 8px;
+                        VerticalLayout { horizontal-stretch: 1; spacing: 2px;
+                            Text { text: "Accounts"; color: #e6e9ee; font-size: 14px; font-weight: 600; height: 18px; }
+                            Text { text: root.account-summary; color: #a9b2bf; font-size: 11px; height: 14px; }
+                        }
+                        Action { text: "+  Add account"; width: 108px; accent: root.accent; clicked => { root.action("add",""); } }
+                        Action { text: "↓  Import accounts"; width: 128px; clicked => { root.action("importForm",""); } }
+                        Action { text: "↑  Export accounts"; width: 128px; clicked => { root.action("exportForm",""); } }
+                    }
+                    HorizontalLayout { height: 32px; spacing: 10px;
+                        Rectangle { width: 12px;
+                            Rectangle { x: 1px; y: 10px; width: 8px; height: 8px; border-radius: 4px; border-width: 1px; border-color: #979ea9; background: transparent; }
+                            Path { x: 7px; y: 17px; width: 5px; height: 5px; stroke: #979ea9; stroke-width: 1px; commands: "M 0 0 L 5 5"; }
+                        }
+                        LineEdit { height: 32px; text <=> root.account-query; accessible-label: "Search accounts"; placeholder-text: "Search accounts"; edited => { root.search-accounts(self.text); } }
+                        ComboBox { height: 32px; model: ["Name ↑","Last used","Robux"]; width: 110px; accessible-label: "Sort accounts"; selected(value) => { root.sort-accounts(self.current-index); } }
+                        Rectangle { width: 10px; background: transparent; }
+                        Action { text: "Check statuses"; refresh-icon: true; width: 120px; clicked => { root.action("refreshSelected",""); } }
+                        Action { text: "Refresh expired sessions"; refresh-icon: true; width: 170px; clicked => { root.action("refreshExpired",""); } }
+                    }
+                    if root.refresh-running: Rectangle {
+                        height: 48px; background: #2b3440;
+                        HorizontalLayout { padding: 8px; spacing: 8px;
+                            Text { text: root.refresh-status; color: #e6e9ee; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+                            Action { text: "Skip account"; clicked => { root.action("skipSessionRefresh",""); } }
+                            Action { text: "Stop refresh"; clicked => { root.action("stopSessionRefresh",""); } }
+                        }
+                    }
+                    if root.selected-count > 0: HorizontalLayout {
+                        height: 32px; spacing: 8px;
+                        Text { text: root.selected-count + " selected"; color: #e6e9ee; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; }
+                        Action { text: "Open browser"; width: 110px; enabled: root.selected-count == 1; clicked => { root.action("browserSelected",""); } }
+                        Action { text: "Edit selected"; width: 100px; enabled: root.selected-count == 1; clicked => { root.action("editSelected",""); } }
+                        Action { text: "Tools"; width: 60px; clicked => { root.action("accountMenu",""); } }
+                        Action { text: "Stop"; width: 60px; clicked => { root.action("stop",""); } }
+                        Action { text: "Remove"; width: 76px; clicked => { root.action("removeForm",""); } }
+                    }
+                    VerticalLayout { spacing: 0px;
+                        HorizontalLayout { padding-right: 12px; spacing: 0px; height: 40px;
+                            Rectangle { width: 30px; background: #202225; CheckBox { checked: root.all-selected; accessible-label: "Select all visible accounts"; toggled => { root.select-visible(self.checked); } } }
+                            Rectangle { horizontal-stretch: 1; background: #202225; Text { x: 8px; width: parent.width - 8px; height: parent.height; text: "Account"; color: #c2c6ce; font-size: 12px; vertical-alignment: center; } }
+                            Rectangle { width: 130px; background: #202225; Text { x: 8px; height: parent.height; text: "Status"; color: #c2c6ce; font-size: 12px; vertical-alignment: center; } }
+                            Rectangle { width: 130px; background: #202225; Text { x: 8px; height: parent.height; text: "Group"; color: #c2c6ce; font-size: 12px; vertical-alignment: center; } }
+                            Rectangle { width: 85px; background: #202225; Text { width: parent.width - 8px; height: parent.height; text: "Robux"; color: #c2c6ce; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; } }
+                            Rectangle { width: 115px; background: #202225; Text { x: 8px; height: parent.height; text: "Last used"; color: #c2c6ce; font-size: 12px; vertical-alignment: center; } }
+                            Rectangle { width: 30px; background: #202225; }
+                        }
+                        if root.accounts.length == 0: VerticalLayout {
+                            Text { text: root.account-query == "" ? "No accounts here yet" : "No matching accounts"; color: #e6e9ee; font-size: 16px; height: 28px; }
+                            Text { text: root.account-query == "" ? "Add an account or import an existing account file." : "Try a different name or group."; color: #a9b2bf; font-size: 12px; wrap: word-wrap; }
+                        }
+                        ListView {
+                            content-y <=> root.account-scroll-y;
+                            vertical-stretch: 1;
+                            for row[index] in root.accounts: Rectangle {
+                                height: 43px; background: row.selected ? #28354a : index / 2 == floor(index / 2) ? #191b1d : #1c1e21;
+                                HorizontalLayout { padding-right: 12px; spacing: 0px;
+                                    CheckBox { width: 30px; checked: row.selected; accessible-label: "Select " + row.display; toggled => { root.select-account(row.id,self.checked); } }
+                                    Rectangle { horizontal-stretch: 1;
+                                        HorizontalLayout { padding-left: 8px; padding-right: 8px; spacing: 8px;
+                                            VerticalLayout { width: 24px; alignment: center;
+                                                Rectangle { height: 24px; width: 24px; background: #2c3440; border-color: #444c59; border-width: 1px; border-radius: 3px; Text { text: row.initials; color: #becbdd; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; } }
+                                            }
+                                            VerticalLayout { spacing: 2px; alignment: center; horizontal-stretch: 1;
+                                                Text { text: row.display; color: #e6e9ee; font-size: 12px; font-weight: 600; overflow: elide; }
+                                                Text { text: row.username; color: #979ea9; font-size: 11px; overflow: elide; }
+                                            }
+                                        }
+                                        Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: #282b30; }
+                                    }
+                                    Rectangle { width: 130px;
+                                        Rectangle { border-radius: 2px; x: 8px; y: (parent.height - 4px) / 2; width: 4px; height: 4px; background: row.error ? #d18c93 : #747d8b; }
+                                        Text { x: 18px; width: parent.width - 22px; height: parent.height; text: row.status; color: row.error ? #f0b6ba : #a9b2bf; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                                        Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: #282b30; }
+                                    }
+                                    Rectangle { width: 130px; Text { x: 8px; width: parent.width - 16px; height: parent.height; text: row.group; color: #a9b2bf; font-size: 11px; vertical-alignment: center; overflow: elide; } Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: #282b30; } }
+                                    Rectangle { width: 85px; Text { width: parent.width - 8px; height: parent.height; text: row.balance; color: #d2d6df; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; } Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: #282b30; } }
+                                    Rectangle { width: 115px; Text { x: 8px; width: parent.width - 16px; height: parent.height; text: row.last-use; color: #a9b2bf; font-size: 11px; vertical-alignment: center; overflow: elide; } }
+                                    VerticalLayout { width: 30px; alignment: center; Action { text: "…"; width: 30px; quiet: true; accessible-label: "Options for " + row.display; clicked => { root.action("rowMenu",row.id); } } }
+                                }
+                                Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: #282b30; }
+                            }
+                        }
+                    }
+                    Text { text: root.total-count + " accounts"; color: #a9b2bf; font-size: 11px; height: 20px; vertical-alignment: center; }
+                }
+                if root.current-view == 1: VerticalLayout {
+                    Text { text: "Places"; color: #e6e9ee; font-size: 18px; font-weight: 600; height: 28px; }
+                    HorizontalLayout { spacing: 8px; height: 32px;
+                        LineEdit { height: 32px; text <=> root.places-query; accessible-label: "Search experiences"; placeholder-text: "Search experiences"; accepted => { root.action("searchPlaces",""); } }
+                        Action { text: root.places-loading ? "Searching" : "Search"; enabled: !root.places-loading; clicked => { root.action("searchPlaces",""); } }
+                        Action { text: "Add by ID"; clicked => { root.action("addGameForm",""); } }
+                        Action { text: "Saved places"; clicked => { root.action("savedPlaces",""); } }
+                    }
+                    Text { text: root.places-status; color: #a9b2bf; font-size: 12px; height: 24px; overflow: elide; }
+                    ListView { for game in root.games: Rectangle { height: 100px; background: #202225;
+                        VerticalLayout { padding: 8px; spacing: 4px;
+                            Text { text: game.name; color: #e6e9ee; font-size: 14px; font-weight: 600; overflow: elide; }
+                            Text { text: game.detail; color: #a9b2bf; font-size: 12px; overflow: elide; }
+                            HorizontalLayout { spacing: 8px;
+                                Action { text: "Use place"; clicked => { root.action("usePlace",game.place); } }
+                                Action { text: "Servers"; clicked => { root.action("servers",game.place); } }
+                                Action { text: game.saved ? game.favorite ? "Unfavourite" : "Favourite" : "Save place"; clicked => { root.action(game.saved ? "favoriteGame" : "saveGame",game.place); } }
+                                if game.saved: Action { text: "Remove place"; clicked => { root.action("removeGameForm",game.place); } }
+                                Rectangle { horizontal-stretch: 1; background: transparent; }
+                            }
+                        }
+                    } }
+                    if root.places-more: Action { text: "More results"; enabled: !root.places-loading; clicked => { root.action("morePlaces",""); } }
+                }
+                if root.current-view == 2: VerticalLayout {
+                    Text { text: "Account control"; color: #e6e9ee; font-size: 18px; font-weight: 600; height: 28px; }
+                    Text { text: root.api-status; color: #a9b2bf; font-size: 12px; wrap: word-wrap; height: 48px; }
+                    Text { text: "Command for selected Nexus clients"; color: #e6e9ee; font-size: 12px; height: 22px; }
+                    TextEdit { text <=> root.nexus-text; accessible-label: "Nexus command"; }
+                    HorizontalLayout { spacing: 12px;
+                        Action { text: "Send to selected"; width: 144px; clicked => { root.action("nexusSend",""); } }
+                        Action { text: "Stop selected"; clicked => { root.action("stop",""); } }
+                        Text { text: "Select accounts on the Accounts tab."; color: #a9b2bf; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; }
+                    }
+                }
+                if root.current-view == 3: VerticalLayout {
+                    Text { text: "Activity"; color: #e6e9ee; font-size: 18px; font-weight: 600; height: 28px; }
+                    TextEdit { text: root.activity-text; read-only: true; accessible-label: "Activity log"; }
+                    Action { text: "Copy activity"; clicked => { root.action("copyActivity",""); } }
+                }
+                if root.current-view == 4: ScrollView { VerticalLayout {
+                    spacing: 12px; alignment: start;
+                    Text { text: "Settings"; color: #e6e9ee; font-size: 18px; font-weight: 600; height: 28px; }
+                    CheckBox { text: "Multiple Roblox instances"; checked <=> root.pref-multi; toggled => { root.settings-edited(); } }
+                    Text { text: "Close all Roblox clients before enabling multiple instances."; color: #a9b2bf; font-size: 12px; height: 24px; }
+                    CheckBox { text: "Close previous session before launching"; checked <=> root.pref-close; toggled => { root.settings-edited(); } }
+                    CheckBox { text: "Remember game window positions"; checked <=> root.pref-windows; toggled => { root.settings-edited(); } }
+                    CheckBox { text: "Hide account names"; checked <=> root.pref-hide; toggled => { root.settings-edited(); } }
+                    HorizontalLayout { spacing: 12px; height: 32px;
+                        Text { text: "Seconds between launches"; color: #e6e9ee; font-size: 12px; width: 200px; vertical-alignment: center; }
+                        LineEdit { height: 32px; text <=> root.pref-delay; accessible-label: "Seconds between launches"; edited => { root.settings-edited(); } }
+                    }
+                    CheckBox { text: "Violet accent (otherwise blue)"; checked <=> root.violet; toggled => { root.settings-edited(); } }
+                    Rectangle { height: 1px; background: #34373c; }
+                    Text { text: "Local controls"; color: #e6e9ee; font-size: 16px; height: 28px; }
+                    CheckBox { text: "Enable local control server"; checked <=> root.pref-api; toggled => { root.settings-edited(); } }
+                    HorizontalLayout { spacing: 12px; height: 32px;
+                        Text { text: "Listening port"; color: #e6e9ee; font-size: 12px; width: 200px; vertical-alignment: center; }
+                        LineEdit { height: 32px; text <=> root.pref-port; accessible-label: "Local control port"; edited => { root.settings-edited(); } }
+                    }
+                    Text { text: root.api-status; color: #a9b2bf; font-size: 12px; wrap: word-wrap; height: 32px; }
+                    HorizontalLayout { spacing: 12px;
+                        Action { text: "Copy API token"; width: 136px; clicked => { root.action("copyApiToken",""); } }
+                        Action { text: "Regenerate token"; width: 152px; clicked => { root.action("rotateTokenForm",""); } }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
+                    Rectangle { height: 1px; background: #34373c; }
+                    Text { text: "Saved logins and backups"; color: #e6e9ee; font-size: 16px; height: 28px; }
+                    Text { text: root.password-status; color: #a9b2bf; font-size: 12px; wrap: word-wrap; height: 32px; }
+                    Action { text: "Manage saved logins"; width: 184px; clicked => { root.action("manageLogins",""); } }
+                    Text { text: root.backup-status; color: #a9b2bf; font-size: 12px; wrap: word-wrap; height: 32px; }
+                    HorizontalLayout { spacing: 8px;
+                        Action { text: "Daily backups"; width: 128px; clicked => { root.action("backupForm",""); } }
+                        Action { text: "Back up now"; width: 120px; clicked => { root.action("backupNow",""); } }
+                        Action { text: "Disable schedule"; width: 144px; clicked => { root.action("disableBackups",""); } }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
+                    Action { text: "Save changes"; primary: true; accent: root.accent; width: 144px; clicked => { root.action("saveSettings",""); } }
+                } }
+            }
+        }
+    }
+    editor := PopupWindow {
+        x: (root.width - self.width) / 2;
+        y: max(16px,(root.height - self.height) / 2);
+        width: min(640px,root.width - 32px);
+        height: min(640px,root.height - 32px);
+        close-policy: no-auto-close;
+        Rectangle { background: #202225; border-color: #748092; border-width: 1px; border-radius: 6px; }
+        FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape { root.cancel-form(); return accept; }
+                return reject;
+            }
+            VerticalLayout { padding: 20px; spacing: 12px;
+                HorizontalLayout {
+                    Text { text: root.form-title; color: #e6e9ee; font-size: 20px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+                    Action { text: "Close"; width: 80px; clicked => { root.cancel-form(); } }
+                }
+                if root.form-intro != "": Text { text: root.form-intro; color: #a9b2bf; font-size: 12px; wrap: word-wrap; }
+                ScrollView { VerticalLayout { spacing: 12px; alignment: start;
+                    for field[index] in root.form-fields: VerticalLayout {
+                        spacing: 4px;
+                        if !field.toggle: Text { text: field.label; color: #e6e9ee; font-size: 12px; height: 22px; }
+                        if !field.multiline && !field.toggle: LineEdit { height: 32px; text: field.value; input-type: field.secret ? password : text; accessible-label: field.label; edited => { root.form-field-changed(index,self.text); } }
+                        if field.toggle: CheckBox { text: field.label; checked: field.value == "true"; toggled => { root.form-field-changed(index,self.checked ? "true" : "false"); } }
+                        if field.multiline: TextEdit { text: field.value; height: 100px; accessible-label: field.label; edited => { root.form-field-changed(index,self.text); } }
+                    }
+                    for option in root.form-actions: Action { text: option.label; fill: true; clicked => { root.action("formChoice",option.action); } }
+                    if root.form-result != "": TextEdit { text: root.form-result; read-only: true; height: 260px; accessible-label: "Result details"; }
+                } }
+                if root.form-error != "": Text { text: root.form-error; color: #f0b6ba; font-size: 12px; wrap: word-wrap; min-height: 40px; }
+                HorizontalLayout {
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Action { text: "Cancel"; width: 88px; clicked => { root.cancel-form(); } }
+                    if root.form-submit != "": Action { text: root.form-busy ? "Working" : root.form-submit; primary: true; accent: root.accent; width: 184px; enabled: !root.form-busy; clicked => { root.submit-form(); } }
+                }
+            }
+        }
+    }
+}

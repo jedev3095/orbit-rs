@@ -1,0 +1,17 @@
+import fs from 'node:fs';
+const [, , part, out, w, h] = process.argv;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ts = (await (await fetch('http://127.0.0.1:9333/json')).json()).filter(t => t.type === 'page');
+const t = ts.find(x => x.url.includes(part));
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+await new Promise(r => ws.addEventListener('open', r));
+let n = 0; const pend = new Map();
+ws.addEventListener('message', e => { const m = JSON.parse(e.data); pend.get(m.id)?.(m.result); });
+const send = (method, params = {}) => new Promise(res => { const id = ++n; pend.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
+if (w) await send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
+const shot = await send('Page.captureScreenshot', { format: 'png' });
+fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
+const lay = await send('Runtime.evaluate', { returnByValue: true, expression: `(()=>{const r=[...document.querySelectorAll('header.bar > *, #summary, .grid')].map(e=>{const b=e.getBoundingClientRect();return {id:e.id||e.tagName,x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.width),h:Math.round(b.height)}});return JSON.stringify({vw:innerWidth,vh:innerHeight,r})})()` });
+console.log(lay.result.value);
+ws.close();

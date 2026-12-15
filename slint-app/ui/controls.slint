@@ -1,0 +1,60 @@
+// five second time penalty for existing
+export component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <color> accent: #9cb9df;
+    in property <bool> large: false;
+    in property <bool> fill: false;
+    in property <bool> quiet: false;
+    in property <bool> compact: false;
+    in property <bool> refresh-icon: false;
+    in property <bool> tab: false;
+    in property <bool> align-left: false;
+    in property <string> trailing;
+    callback clicked;
+    horizontal-stretch: root.fill ? 1 : 0;
+    vertical-stretch: 0;
+    min-height: root.large ? 36px : root.tab ? 52px : root.compact ? 24px : 30px;
+    max-height: root.large ? 36px : root.tab ? 52px : root.compact ? 24px : 30px;
+    preferred-height: root.large ? 36px : root.tab ? 52px : root.compact ? 24px : 30px;
+    preferred-width: 112px;
+    min-width: 24px;
+    border-radius: root.tab ? 0px : 3px;
+    border-width: focus.has-focus ? 2px : root.tab || (root.quiet && !root.active) ? 0px : 1px;
+    border-color: focus.has-focus ? root.accent : root.primary ? root.accent : root.active ? #596b86 : #737985;
+    background: !root.enabled ? #202225 : root.primary ? root.accent : root.tab ? (mouse.has-hover ? #27292d : transparent) : root.active ? #2b394b : mouse.has-hover ? #303238 : root.quiet ? transparent : #282a2e;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Text {
+        x: root.refresh-icon ? 26px : 8px; width: parent.width - (root.trailing == "" ? 16px : 52px) - (root.refresh-icon ? 18px : 0px); height: parent.height;
+        text: root.text; color: !root.enabled ? #a9b2bf : root.primary ? #162131 : #e6e9ee;
+        font-size: 12px;
+        font-weight: root.primary || (root.tab && root.active) ? 600 : 400;
+        horizontal-alignment: root.align-left ? left : center; vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.trailing != "": Text { text: root.trailing; x: parent.width - 46px; width: 36px; height: parent.height; color: #a3a8b3; font-size: 11px; vertical-alignment: center; horizontal-alignment: right; }
+    if root.tab && root.active: Rectangle { x: 8px; y: parent.height - 2px; width: parent.width - 16px; height: 2px; background: root.accent; }
+    if root.refresh-icon: Path {
+        x: 8px; y: (parent.height - 12px) / 2; width: 12px; height: 12px;
+        stroke: #c2c6ce; stroke-width: 1px;
+        commands: "M 10 4 A 4.5 4.5 0 1 0 10 8 M 7 4 L 10 4 L 10 1";
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked(); return accept;
+            }
+            return reject;
+        }
+    }
+    mouse := TouchArea {
+        enabled: root.enabled;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+

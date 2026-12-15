@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Local password manager — Orbit</title><link rel="stylesheet" href="relay.css"><link rel="stylesheet" href="tools.css"><script src="tools.js" defer></script></head>
+<body data-page="pm">
+<div class="bar"><input id="search" type="search" placeholder="Search saved logins" aria-label="Search saved logins">
+<button id="add">Add login</button><button id="edit">Edit</button><button id="del">Delete</button><button id="use" class="primary" hidden>Fill &amp; sign in</button></div>
+<div class="bar sub"><button id="csv">Import CSV</button><button id="export">Encrypted export</button><button id="restore">Restore export</button><button id="recover">Recover previous</button></div>
+<p id="summary" class="note"></p>
+<div class="grid"><table><thead><tr><th>Name</th><th>Username / email</th><th>Website</th><th>Added</th></tr></thead><tbody id="rows"></tbody></table></div>
+<dialog id="dlg"></dialog><div id="toast" class="ttoast" role="status" hidden></div></body></html>
