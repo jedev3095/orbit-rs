@@ -2,6 +2,7 @@
 //! All data comes from backend snapshots; all changes go through backend actions.
 mod accounts;
 mod actions;
+mod caption;
 mod modals;
 mod pages;
 mod places;
@@ -115,6 +116,7 @@ pub struct Dashboard {
     pending: HashMap<u64, Pending>,
     windows: windows::Windows,
     table: table_scroll::TableScroll,
+    caption: caption::Caption,
     toast: Option<SharedString>,
     // Replacing or dropping a task cancels it.
     toast_timer: Option<Task<()>>,
@@ -168,6 +170,7 @@ impl Dashboard {
             pending: HashMap::new(),
             windows: windows::Windows::default(),
             table: table_scroll::TableScroll::default(),
+            caption: caption::Caption::new(|this: &mut Self| &mut this.caption, w, cx),
             toast: None,
             toast_timer: None,
         };
@@ -342,7 +345,7 @@ impl Dashboard {
             )
             .child(nav)
             .child(drag)
-            .child(window_buttons(w.is_maximized()))
+            .child(self.caption.view(w.is_maximized()))
     }
 
     fn select_box(
@@ -445,33 +448,6 @@ impl Dashboard {
             Page::Settings => self.settings_page(cx).into_any_element(),
         }
     }
-}
-
-fn window_button(glyph: &'static str, area: WindowControlArea, hover: u32) -> Div {
-    row()
-        .justify_center()
-        .w(px(46.))
-        .h_full()
-        .occlude()
-        .window_control_area(area)
-        .hover(move |s| s.bg(rgb(hover)))
-        .child(text(glyph, 10., INK).font_family("Segoe Fluent Icons"))
-}
-
-/// Minimise, maximise and close. Windows handles the clicks itself through the
-/// control areas, which also keeps the Windows 11 snap layouts menu working.
-fn window_buttons(maximized: bool) -> Div {
-    let zoom = if maximized { "\u{e923}" } else { "\u{e922}" };
-    row()
-        .h_full()
-        .flex_shrink_0()
-        .child(window_button("\u{e921}", WindowControlArea::Min, 0x33373d))
-        .child(window_button(zoom, WindowControlArea::Max, 0x33373d))
-        .child(window_button(
-            "\u{e8bb}",
-            WindowControlArea::Close,
-            0xc42b1c,
-        ))
 }
 
 impl Render for Dashboard {
