@@ -1,7 +1,7 @@
 //! Drives the real backend thread the way the dashboard does, against a
 //! throwaway vault. Nothing here contacts Roblox or launches anything.
 use crate::{
-    backend::{Backend, Client, Message},
+    backend::{Backend, Client, Message, WindowEventKind},
     instance,
     state::Snapshot,
     vault::Vault,
@@ -149,6 +149,63 @@ fn rejected_input(h: &Harness) {
     );
 }
 
+impl Harness {
+    fn next(&self) -> Message {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            match self.messages.try_recv() {
+                Ok(message) => return message,
+                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                Err(_) => panic!("the backend went quiet"),
+            }
+        }
+    }
+
+    fn window_call(&self, key: u64, action: &str, payload: Value) -> Value {
+        let id = self
+            .client
+            .window_call(key, action, payload)
+            .unwrap()
+            .to_string();
+        loop {
+            if let Message::Window(from, WindowEventKind::Message(message)) = self.next() {
+                if from == key && message["id"] == id.as_str() {
+                    return message;
+                }
+            }
+        }
+    }
+}
+
+fn password_manager_is_native(h: &Harness, dir: &Path) {
+    h.client.call("manageLogins", json!({})).unwrap();
+    let key = loop {
+        if let Message::Window(key, WindowEventKind::Open { page, .. }) = h.next() {
+            assert_eq!(page, "pm.html");
+            break key;
+        }
+    };
+    let login = json!({ "name": "Roblox", "username": "fictional", "password": "not-a-real-one" });
+    assert_eq!(h.window_call(key, "save", login)["ok"], true);
+    let list = h.window_call(key, "list", json!({}));
+    assert_eq!(list["data"]["entries"][0]["username"], "fictional");
+    assert!(
+        !list.to_string().contains("not-a-real-one"),
+        "listing hides passwords"
+    );
+    assert!(
+        !dir.join("WebView").exists(),
+        "no WebView was created for it"
+    );
+    h.client.window_closed(key);
+    loop {
+        if let Message::Window(closed, WindowEventKind::Closed) = h.next() {
+            assert_eq!(closed, key);
+            break;
+        }
+    }
+}
+
 fn local_api(h: &Harness, dir: &Path) -> u16 {
     let port = {
         let free = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -195,6 +252,7 @@ fn dashboard_actions_reach_the_real_backend_and_persist() {
     editing(&h);
     removal(&h, dir);
     rejected_input(&h);
+    password_manager_is_native(&h, dir);
     local_api(&h, dir);
     backend.shutdown();
 

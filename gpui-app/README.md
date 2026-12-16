@@ -1,8 +1,10 @@
 # Orbit GPUI
 
-A native GPUI dashboard for Orbit. It runs the same Rust backend as the WebView app (`../src`): the vault, launching, session refresh, saved logins, backups and the local API are shared code. Sign-in, account browser, password manager and import review windows are the existing WebView2 windows.
+A native GPUI dashboard for Orbit. It runs the same Rust backend as the WebView app (`../src`): the vault, launching, session refresh, saved logins, backups and the local API are shared code. The password manager, import review and Quick Login windows are GPUI too. Only the account browser and the Roblox sign-in window use WebView2.
 
 ## Run
+
+`..\build.ps1` builds this app and points the Start menu shortcut at it with `--real-data`. To run it by hand:
 
 ```powershell
 cargo build --release --locked

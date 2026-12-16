@@ -1,12 +1,25 @@
+# Builds Orbit and points the Start menu shortcut at the result.
+#   .\build.ps1            the gpui app, on your real accounts
+#   .\build.ps1 -WebView   the older WebView dashboard
 [CmdletBinding()]
-param([string]$Output = '')
+param([string]$Output = '', [switch]$WebView)
 $ErrorActionPreference = 'Stop'
 $cargo = Get-Command cargo -ErrorAction SilentlyContinue
-if (!$cargo) {
-    $candidate = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cargo/bin/cargo.exe'
-    if (!(Test-Path -LiteralPath $candidate)) { throw 'Install the Rust toolchain before building Orbit.' }
-    $cargo = Get-Item -LiteralPath $candidate
+$compiler = if ($cargo) { $cargo.Source } else {
+    Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cargo/bin/cargo.exe'
 }
+if (!(Test-Path -LiteralPath $compiler)) { throw 'Install the Rust toolchain before building Orbit.' }
+
+if ($WebView) {
+    $project = $PSScriptRoot
+    $binary = Join-Path $project 'target/release/orbit.exe'
+    $arguments = ''
+} else {
+    $project = Join-Path $PSScriptRoot 'gpui-app'
+    $binary = Join-Path $project 'target/release/orbit-gpui.exe'
+    $arguments = '--real-data'
+}
+
 $previous = $env:CARGO_ENCODED_RUSTFLAGS
 $previousCFlags = $env:CFLAGS
 $previousCxxFlags = $env:CXXFLAGS
@@ -20,18 +33,17 @@ try {
     $nativePathMap = '/pathmap:' + $userProfileRoot + '=/_ /d1trimfile:' + $userProfileRoot + '\'
     $env:CFLAGS = "$previousCFlags $nativePathMap".Trim()
     $env:CXXFLAGS = "$previousCxxFlags $nativePathMap".Trim()
-    Push-Location $PSScriptRoot
+    # Run from the project folder, so its own rust-toolchain.toml applies.
+    Push-Location $project
     try {
-        $compiler = if ($cargo.Source) { $cargo.Source } else { $cargo.FullName }
         & $compiler build --release --locked
-        if ($LASTEXITCODE) { throw 'Orbit release build failed.' }
+        if ($LASTEXITCODE) { throw 'Orbit release build failed. If Orbit is open, close it and try again.' }
     } finally { Pop-Location }
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $previous
     $env:CFLAGS = $previousCFlags
     $env:CXXFLAGS = $previousCxxFlags
 }
-$binary = Join-Path $PSScriptRoot 'target/release/orbit.exe'
 if ($Output) { Copy-Item -LiteralPath $binary -Destination $Output -Force }
 
 # Keep the Start menu shortcut on the build that was just made.
@@ -45,7 +57,8 @@ $target = (Resolve-Path -LiteralPath $binary).Path
 foreach ($path in $links) {
     $link = $shell.CreateShortcut($path)
     $link.TargetPath = $target
-    $link.WorkingDirectory = $PSScriptRoot
+    $link.Arguments = $arguments
+    $link.WorkingDirectory = $project
     $link.IconLocation = "$target,0"
     $link.Save()
 }

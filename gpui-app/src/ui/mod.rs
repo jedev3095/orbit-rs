@@ -6,6 +6,7 @@ mod modals;
 mod pages;
 mod places;
 mod settings;
+mod windows;
 
 use crate::{
     backend::{Client, Message},
@@ -111,6 +112,7 @@ pub struct Dashboard {
     modal: Option<Modal>,
     next_modal: u64,
     pending: HashMap<u64, Pending>,
+    windows: windows::Windows,
     toast: Option<SharedString>,
     // Replacing or dropping a task cancels it.
     toast_timer: Option<Task<()>>,
@@ -162,6 +164,7 @@ impl Dashboard {
             modal: None,
             next_modal: 0,
             pending: HashMap::new(),
+            windows: windows::Windows::default(),
             toast: None,
             toast_timer: None,
         };
@@ -173,6 +176,7 @@ impl Dashboard {
         match message {
             Message::State(value) => self.apply_snapshot(value, w, cx),
             Message::AccountAccepted => self.say("Account added.", cx),
+            Message::Window(key, event) => self.window_event(key, event, cx),
             Message::Stopped => self.say("Orbit's background service stopped. Restart Orbit.", cx),
             Message::Reply(id, result) => {
                 let Some(pending) = self.pending.remove(&id) else {

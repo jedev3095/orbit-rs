@@ -89,7 +89,7 @@ impl Location {
 
 fn confirm_restore(error: &str) -> bool {
     let answer = rfd::MessageDialog::new()
-        .set_title("Orbit — GPUI")
+        .set_title("Orbit")
         .set_level(rfd::MessageLevel::Error)
         .set_description(format!(
             "{error}\n\nRestore the previous vault backup now? The unreadable file is kept next to it."

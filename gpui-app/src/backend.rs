@@ -7,7 +7,7 @@ use crate::{
     limits::WATCH_SECS,
     vault::Vault,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
@@ -32,10 +32,24 @@ pub enum Message {
     State(Value),
     Reply(u64, Result<Value, String>),
     AccountAccepted,
+    Window(u64, WindowEventKind),
     Stopped,
 }
 
-type Calls = Arc<Mutex<HashMap<u64, (String, Value)>>>;
+pub enum WindowEventKind {
+    Open { page: String, title: String },
+    Message(Value),
+    Focus,
+    Closed,
+}
+
+enum Call {
+    Dashboard(String, Value),
+    Window(u64, String),
+    WindowClosed(u64),
+}
+
+type Calls = Arc<Mutex<HashMap<u64, Call>>>;
 
 /// Cheap handle for sending actions to the backend thread.
 #[derive(Clone)]
@@ -48,8 +62,25 @@ pub struct Client {
 
 impl Client {
     pub fn call(&self, action: &str, payload: Value) -> Result<u64, String> {
+        self.send(|_| Call::Dashboard(action.to_owned(), payload))
+    }
+
+    /// An action from a page the dashboard draws for the backend. The reply
+    /// arrives as a `WindowEventKind::Message` carrying the returned ID.
+    pub fn window_call(&self, key: u64, action: &str, payload: Value) -> Result<u64, String> {
+        self.send(|id| {
+            let body = json!({ "id": id.to_string(), "action": action, "payload": payload });
+            Call::Window(key, body.to_string())
+        })
+    }
+
+    pub fn window_closed(&self, key: u64) {
+        let _ = self.send(|_| Call::WindowClosed(key));
+    }
+
+    fn send(&self, call: impl FnOnce(u64) -> Call) -> Result<u64, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        lock(&self.calls).insert(id, (action.to_owned(), payload));
+        lock(&self.calls).insert(id, call(id));
         // Only the request number travels as an event; the payload, which can
         // hold a password or cookie, is handed over in memory.
         let event = UserEvent::Ipc(self.window, id.to_string());
@@ -70,6 +101,7 @@ fn parse(json: &str) -> Option<Message> {
     match value["type"].as_str()? {
         "state" => Some(Message::State(value["data"].take())),
         "accountAccepted" => Some(Message::AccountAccepted),
+        "window" => parse_window(value),
         "result" => {
             let id = value["id"].as_str()?.parse().ok()?;
             let result = if value["ok"].as_bool()? {
@@ -81,6 +113,21 @@ fn parse(json: &str) -> Option<Message> {
         }
         _ => None,
     }
+}
+
+fn parse_window(mut value: Value) -> Option<Message> {
+    let key = value["key"].as_u64()?;
+    let event = match value["event"].as_str()? {
+        "open" => WindowEventKind::Open {
+            page: value["page"].as_str()?.to_owned(),
+            title: value["title"].as_str()?.to_owned(),
+        },
+        "message" => WindowEventKind::Message(value["message"].take()),
+        "focus" => WindowEventKind::Focus,
+        "closed" => WindowEventKind::Closed,
+        _ => return None,
+    };
+    Some(Message::Window(key, event))
 }
 
 pub struct Backend {
@@ -196,8 +243,14 @@ fn run(vault: Vault, messages: &async_channel::Sender<Message>, ready: Ready) {
                 let Ok(request) = body.parse::<u64>() else {
                     return;
                 };
-                if let Some((action, payload)) = lock(&client.calls).remove(&request) {
-                    shell.dashboard_call(target, request.to_string(), action, payload);
+                let call = lock(&client.calls).remove(&request);
+                match call {
+                    Some(Call::Dashboard(action, payload)) => {
+                        shell.dashboard_call(target, request.to_string(), action, payload);
+                    }
+                    Some(Call::Window(key, body)) => shell.window_call(target, key, &body),
+                    Some(Call::WindowClosed(key)) => shell.window_closed(key),
+                    None => {}
                 }
             }
             Event::UserEvent(event) => shell.handle(target, event),

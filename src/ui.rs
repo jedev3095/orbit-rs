@@ -150,6 +150,9 @@ pub struct Shell {
     wins: HashMap<WindowId, Win>,
     main: Option<WindowId>,
     dashboard: Option<DashboardSink>,
+    /// Pages the dashboard draws itself, by the key it knows them by.
+    native: HashMap<WindowId, u64>,
+    next_native: u64,
 }
 
 fn serve(path: &str) -> Response<Cow<'static, [u8]>> {
@@ -411,6 +414,8 @@ impl Shell {
             wins: HashMap::new(),
             main: None,
             dashboard: None,
+            native: HashMap::new(),
+            next_native: 1,
         }
     }
 
@@ -419,6 +424,61 @@ impl Shell {
     pub fn attach_dashboard(&mut self, id: WindowId, sink: DashboardSink) {
         self.main = Some(id);
         self.dashboard = Some(sink);
+    }
+
+    fn native_event(&self, event: Value) {
+        if let Some(sink) = self.dashboard.as_ref() {
+            sink(&event.to_string());
+        }
+    }
+
+    /// With a dashboard attached, Orbit's own pages are drawn by it instead of
+    /// a WebView. The hidden window only provides the `WindowId` handlers use.
+    fn native_window(
+        &mut self,
+        target: &Target,
+        title: &str,
+        page: &'static str,
+        kind: Kind,
+    ) -> Result<WindowId, String> {
+        let window = WindowBuilder::new()
+            .with_visible(false)
+            .build(target)
+            .map_err(|e| e.to_string())?;
+        let wid = window.id();
+        let key = self.next_native;
+        self.next_native += 1;
+        self.native.insert(wid, key);
+        self.wins.insert(
+            wid,
+            Win {
+                views: vec![],
+                _ctx: vec![],
+                window,
+                kind,
+            },
+        );
+        self.native_event(
+            json!({ "type": "window", "event": "open", "key": key, "page": page, "title": title }),
+        );
+        Ok(wid)
+    }
+
+    fn native_id(&self, key: u64) -> Option<WindowId> {
+        let found = self.native.iter().find(|(_, k)| **k == key);
+        found.map(|(wid, _)| *wid)
+    }
+
+    pub fn window_call(&mut self, target: &Target, key: u64, body: &str) {
+        if let Some(wid) = self.native_id(key) {
+            self.ipc(target, wid, body);
+        }
+    }
+
+    pub fn window_closed(&mut self, key: u64) {
+        if let Some(wid) = self.native_id(key) {
+            self.close_window(wid);
+        }
     }
 
     pub fn dashboard_call(&mut self, target: &Target, id: String, action: String, p: Value) {
@@ -485,6 +545,9 @@ impl Shell {
         page: &'static str,
         kind: Kind,
     ) -> Result<WindowId, String> {
+        if self.dashboard.is_some() {
+            return self.native_window(target, title, page, kind);
+        }
         let window = self.new_window(target, title, size, min)?;
         let wid = window.id();
         let mut ctx = WebContext::new(Some(self.app.dir.join("WebView")));
@@ -522,6 +585,12 @@ impl Shell {
         if let (true, Some(sink)) = (self.is_main(wid), self.dashboard.as_ref()) {
             return sink(json);
         }
+        if let Some(key) = self.native.get(&wid) {
+            let message: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+            return self.native_event(
+                json!({ "type": "window", "event": "message", "key": key, "message": message }),
+            );
+        }
         if let Some(w) = self.wins.get(&wid) {
             if let Some(v) = w.views.first() {
                 let _ = v.evaluate_script(&format!("window.__deliver({json})"));
@@ -545,6 +614,9 @@ impl Shell {
     }
 
     fn focus(&self, wid: WindowId) {
+        if let Some(key) = self.native.get(&wid) {
+            return self.native_event(json!({ "type": "window", "event": "focus", "key": key }));
+        }
         if let Some(w) = self.wins.get(&wid) {
             w.window.set_minimized(false);
             w.window.set_visible(true);
@@ -563,6 +635,9 @@ impl Shell {
         let Some(mut win) = self.wins.remove(&wid) else {
             return;
         };
+        if let Some(key) = self.native.remove(&wid) {
+            self.native_event(json!({ "type": "window", "event": "closed", "key": key }));
+        }
         match &mut win.kind {
             Kind::Browser(b) => {
                 if let Some(tx) = b.queued.take() {
