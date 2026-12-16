@@ -440,7 +440,11 @@ impl Dashboard {
                 })
                 .collect::<Vec<_>>()
         });
-        uniform_list("accounts", count, rows).w_full().flex_1()
+        let list = uniform_list("accounts", count, rows)
+            .track_scroll(self.table.handle())
+            .w_full();
+        let active = self.modal.is_none() && self.menu.is_none();
+        self.table.wrap(list, active, cx.entity_id())
     }
 
     fn identity(&self, a: &Account, cx: &mut Context<Self>) -> Div {
@@ -489,7 +493,7 @@ impl Dashboard {
         let selected = self.view.selected.contains(&id);
         row()
             .w_full()
-            .h(px(43.))
+            .h(px(self.table.row_height()))
             .border_b_1()
             .border_color(rgb(LINE))
             .when(selected, |el| el.bg(rgb(self.accent().row)))

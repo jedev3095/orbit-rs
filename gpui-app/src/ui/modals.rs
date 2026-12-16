@@ -159,7 +159,8 @@ impl Dashboard {
             .bg(rgb(SURFACE))
             .child(head)
             .child(content);
-        let backdrop = row().absolute().inset_0().justify_center();
+        // Starts below the header, so the window can still be moved or closed.
+        let backdrop = row().absolute().inset_0().top(px(54.)).justify_center();
         Some(backdrop.bg(rgba(0x00000066)).occlude().child(card))
     }
 }

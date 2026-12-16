@@ -74,10 +74,15 @@ use std::{
 };
 
 fn options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(1110.), px(730.)), cx);
+    let bounds = Bounds::centered(None, size(px(1110.), px(724.)), cx);
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(920.), px(610.))),
+        // The dashboard header doubles as the title bar.
+        titlebar: Some(TitlebarOptions {
+            appears_transparent: true,
+            ..Default::default()
+        }),
         ..Default::default()
     }
 }

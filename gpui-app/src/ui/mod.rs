@@ -6,6 +6,7 @@ mod modals;
 mod pages;
 mod places;
 mod settings;
+mod table_scroll;
 mod windows;
 
 use crate::{
@@ -113,6 +114,7 @@ pub struct Dashboard {
     next_modal: u64,
     pending: HashMap<u64, Pending>,
     windows: windows::Windows,
+    table: table_scroll::TableScroll,
     toast: Option<SharedString>,
     // Replacing or dropping a task cancels it.
     toast_timer: Option<Task<()>>,
@@ -165,6 +167,7 @@ impl Dashboard {
             next_modal: 0,
             pending: HashMap::new(),
             windows: windows::Windows::default(),
+            table: table_scroll::TableScroll::default(),
             toast: None,
             toast_timer: None,
         };
@@ -295,7 +298,7 @@ impl Dashboard {
         }
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let nav = row()
             .h_full()
             .gap(px(32.))
@@ -309,19 +312,37 @@ impl Dashboard {
                 .gap(px(7.))
                 .child(dot(MUTED))
                 .child(text(self.activity_label(), 12., MUTED));
+        let brand = row()
+            .h_full()
+            .pl(px(20.))
+            .window_control_area(WindowControlArea::Drag)
+            .child(strong("orbit", 20., INK));
+        // Everything right of the tabs, up to the window buttons, moves the window.
+        let drag = row()
+            .flex_1()
+            .h_full()
+            .justify_end()
+            .gap(px(18.))
+            .pr(px(14.))
+            .window_control_area(WindowControlArea::Drag)
+            .when(!self.real, |el| el.child(text("Preview data", 12., SUBTLE)))
+            .child(status);
         row()
             .h(px(54.))
             .flex_shrink_0()
-            .px(px(20.))
-            .gap(px(32.))
             .bg(rgb(SURFACE))
             .border_b_1()
             .border_color(rgb(BORDER))
-            .child(strong("orbit", 20., INK))
+            .child(brand)
+            .child(
+                div()
+                    .w(px(32.))
+                    .h_full()
+                    .window_control_area(WindowControlArea::Drag),
+            )
             .child(nav)
-            .child(div().flex_1())
-            .when(!self.real, |el| el.child(text("Preview data", 12., SUBTLE)))
-            .child(status)
+            .child(drag)
+            .child(window_buttons(w.is_maximized()))
     }
 
     fn select_box(
@@ -426,15 +447,42 @@ impl Dashboard {
     }
 }
 
+fn window_button(glyph: &'static str, area: WindowControlArea, hover: u32) -> Div {
+    row()
+        .justify_center()
+        .w(px(46.))
+        .h_full()
+        .occlude()
+        .window_control_area(area)
+        .hover(move |s| s.bg(rgb(hover)))
+        .child(text(glyph, 10., INK).font_family("Segoe Fluent Icons"))
+}
+
+/// Minimise, maximise and close. Windows handles the clicks itself through the
+/// control areas, which also keeps the Windows 11 snap layouts menu working.
+fn window_buttons(maximized: bool) -> Div {
+    let zoom = if maximized { "\u{e923}" } else { "\u{e922}" };
+    row()
+        .h_full()
+        .flex_shrink_0()
+        .child(window_button("\u{e921}", WindowControlArea::Min, 0x33373d))
+        .child(window_button(zoom, WindowControlArea::Max, 0x33373d))
+        .child(window_button(
+            "\u{e8bb}",
+            WindowControlArea::Close,
+            0xc42b1c,
+        ))
+}
+
 impl Render for Dashboard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         col()
             .relative()
             .size_full()
             .bg(rgb(BG))
             .text_color(rgb(INK))
             .font_family("Segoe UI")
-            .child(self.header(cx))
+            .child(self.header(w, cx))
             .child(self.page_view(cx))
             .children(self.modal_view(cx))
             .children(self.toast_view())
