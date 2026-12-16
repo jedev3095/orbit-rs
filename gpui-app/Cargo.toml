@@ -43,6 +43,8 @@ webview2-com = "0.39.1"
 debug = 0
 
 [profile.release]
+lto = "fat"
+codegen-units = 1
 strip = true
 
 [build-dependencies]
