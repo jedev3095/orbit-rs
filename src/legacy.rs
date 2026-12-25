@@ -2,7 +2,7 @@ use crate::app::Res;
 use crate::creds::{CredentialVault, SavedLogin};
 use crate::crypto;
 use crate::limits::*;
-use crate::models::Account;
+use crate::models::{Account, Database, Game, Settings};
 use crate::vault::{self, Vault};
 use argon2::{Algorithm, Argon2, Params, Version};
 use crypto_secretbox::aead::{AeadInPlace, KeyInit};
@@ -19,9 +19,14 @@ const SODIUM_CIPHER_AT: usize = 104;
 const SODIUM_OPS: u32 = 6;
 const SODIUM_MEM_KIB: u32 = 131072;
 
+#[derive(Default)]
 pub struct ImportData {
     pub accounts: Vec<Account>,
     pub logins: Vec<SavedLogin>,
+    /// Only Orbit backups carry these.
+    pub games: Vec<Game>,
+    pub groups: Vec<String>,
+    pub settings: Option<Settings>,
 }
 
 pub struct ImportResult {
@@ -64,9 +69,13 @@ pub fn read_contents(bytes: &[u8], password: &str) -> Res<ImportData> {
         return Err("Import file is too large.".into());
     }
     if bytes.starts_with(ORBIT_MAGIC) {
+        let backup = vault::decode_backup(bytes, password)?;
         return Ok(ImportData {
-            accounts: vault::decode_backup(bytes, password)?.accounts,
-            logins: vec![],
+            accounts: backup.accounts,
+            games: backup.games,
+            groups: backup.groups,
+            settings: Some(backup.settings),
+            ..ImportData::default()
         });
     }
     let mut plain: Vec<u8> = if bytes.starts_with(RAM_MAGIC) {
@@ -126,7 +135,36 @@ pub fn read_contents(bytes: &[u8], password: &str) -> Res<ImportData> {
         }
         accounts.push(account);
     }
-    Ok(ImportData { accounts, logins })
+    Ok(ImportData {
+        accounts,
+        logins,
+        ..ImportData::default()
+    })
+}
+
+/// Adds what is missing. Settings are restored only into an empty vault, so
+/// importing to recover one account does not undo current preferences.
+fn merge(db: &mut Database, data: ImportData) -> Res<usize> {
+    let fresh = db.accounts.is_empty() && db.games.is_empty() && db.groups.is_empty();
+    let added = Vault::import_into(db, data.accounts)?;
+    for game in data.games {
+        if !db.games.iter().any(|g| g.place_id == game.place_id) {
+            db.games.push(game);
+        }
+    }
+    for group in data.groups {
+        if !db.groups.contains(&group) {
+            db.groups.push(group);
+        }
+    }
+    if let Some(mut settings) = data.settings.filter(|_| fresh) {
+        // A file must not switch on the local API or choose its token.
+        settings.api_enabled = db.settings.api_enabled;
+        settings.api_token = db.settings.api_token.clone();
+        settings.api_port = settings.api_port.clamp(MIN_PORT as i32, MAX_PORT as i32);
+        db.settings = settings;
+    }
+    Ok(added)
 }
 
 pub fn apply(
@@ -134,17 +172,23 @@ pub fn apply(
     creds: &mut CredentialVault,
     data: ImportData,
 ) -> Res<ImportResult> {
-    let (accounts_added, passwords_added) = if data.logins.is_empty() {
-        (vault.change(|db| Vault::merge_into(db, data.accounts))?, 0)
-    } else if data.accounts.is_empty() {
-        (0, creds.import(data.logins, true)?)
+    let mut data = data;
+    let logins = std::mem::take(&mut data.logins);
+    let has_vault_data = !data.accounts.is_empty()
+        || !data.games.is_empty()
+        || !data.groups.is_empty()
+        || data.settings.is_some();
+    let (accounts_added, passwords_added) = if logins.is_empty() {
+        (vault.change(|db| merge(db, data))?, 0)
+    } else if !has_vault_data {
+        (0, creds.import(logins, true)?)
     } else {
         let mut next = Vault {
             dir: vault.dir.clone(),
             data: vault.data.clone(),
         };
-        let added = Vault::merge_into(&mut next.data, data.accounts)?;
-        let passwords = creds.import_with_accounts(data.logins, &next)?;
+        let added = merge(&mut next.data, data)?;
+        let passwords = creds.import_with_accounts(logins, &next)?;
         vault.data = next.data;
         (added, passwords)
     };

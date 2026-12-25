@@ -457,7 +457,7 @@ function sessionRefreshBar() {
 function backupModal(exp) {
   modal(
     exp ? "Export encrypted backup" : "Import accounts",
-    `<p class="intro">${exp ? "Choose a password of at least 12 characters. You’ll need it to restore this backup." : "Imports merge accounts and refresh matching sessions. Saved RAM passwords can also be imported into the encrypted local password manager after review. Games and settings stay unchanged. Choose an original AccountData file or an Orbit backup."}</p>${field(exp ? "Backup password" : "File password (if required)", "file-password", "", "password")}${exp ? field("Confirm password", "file-confirm", "", "password") : ""}${actions(exp ? "Choose save location" : "Choose file", exp ? "doExport" : "doImport")}`,
+    `<p class="intro">${exp ? "Choose a password of at least 12 characters. You’ll need it to restore this backup." : "Imports merge accounts. Saved sessions are kept unless they have expired. Saved RAM passwords can also be imported into the encrypted local password manager after review. Orbit backups also restore games and groups, and settings when this vault is empty. Choose an original AccountData file or an Orbit backup."}</p>${field(exp ? "Backup password" : "File password (if required)", "file-password", "", "password")}${exp ? field("Confirm password", "file-confirm", "", "password") : ""}${actions(exp ? "Choose save location" : "Choose file", exp ? "doExport" : "doImport")}`,
   );
 }
 function toolsModal(id) {

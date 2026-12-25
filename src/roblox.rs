@@ -236,6 +236,11 @@ impl RobloxApi {
         user_id: i64,
     ) -> Api<(Identity, String, Option<i64>, String)> {
         let identity = self.identify(cookie).await?;
+        if identity.user_id != user_id {
+            return Err(ApiError::plain(
+                "This saved session belongs to another account. Refresh the selected account's sign-in.",
+            ));
+        }
         let robux = self
             .auth(
                 cookie,

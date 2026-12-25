@@ -206,15 +206,3 @@ pub fn clean_cookie(input: &str) -> Result<String, String> {
     }
     Ok(result)
 }
-
-pub fn trusted_origin(source: &str) -> bool {
-    match url::Url::parse(source) {
-        Ok(u) => {
-            u.scheme() == "http"
-                && u.host_str() == Some("orbit.localhost")
-                && u.port().is_none()
-                && u.path() == "/index.html"
-        }
-        Err(_) => false,
-    }
-}

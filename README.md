@@ -34,6 +34,7 @@ Build a release with `./build.ps1` (or `cargo build --release` for a local build
 - Launch tickets are character-checked before they enter the protocol URL.
 - The API token is cleared from the clipboard after 30 seconds if unchanged.
 - `SavedLogin` never prints its password in debug output.
+- Imports keep a saved session unless it has expired. Orbit backups also restore games and groups, and restore settings into an empty vault (never the local API switch or token).
 - Imports validate accounts and selected passwords before writing either store. The two files use separate atomic writes, rather than a cross-file transaction.
 
 ## Accounts and launching

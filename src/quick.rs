@@ -112,9 +112,6 @@ impl QuickLogin {
     }
 
     pub async fn redeem(&mut self) -> Result<String, String> {
-        if self.status().await? != "Validated" {
-            return Err("Approve the code in Roblox before adding this account.".into());
-        }
         let body = json!({ "ctype": "AuthToken", "cvalue": self.code, "password": self.key });
         let response = self.post("https://auth.roblox.com/v2/login", body).await?;
         let cookie = response.headers().get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok())

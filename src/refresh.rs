@@ -183,6 +183,10 @@ impl App {
         let mut expired = account.rt.status == "Needs login";
         if !expired {
             let identity = tokio::select! { r = self.api.identify(&account.security_token) => r, _ = token.cancelled() => return self.cancelled(token) };
+            let current = self.find(account.id);
+            if current.is_ok_and(|a| a.security_token != account.security_token) {
+                return Outcome::Healthy;
+            }
             match identity {
                 Ok(i) => expired = i.user_id != account.user_id,
                 Err(e) if e.requires_login() => expired = true,

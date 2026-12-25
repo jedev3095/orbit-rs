@@ -55,7 +55,8 @@ impl Location {
         } else {
             format!("Orbit.GPUI.Preview.{user}")
         };
-        let handle = unsafe { CreateMutexW(None, true, &HSTRING::from(name)) };
+        let name = HSTRING::from(name);
+        let handle = unsafe { CreateMutexW(None, true, &name) };
         let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         let lock = Lock(handle.map_err(|e| e.to_string())?);
         if taken {

@@ -51,8 +51,9 @@ fn single_instance() -> bool {
     .encode_utf16()
     .collect();
     unsafe {
-        let _ = CreateMutexW(None, true, PCWSTR(name.as_ptr()));
-        GetLastError() != ERROR_ALREADY_EXISTS
+        // A failure (such as an elevated copy owning the name) must not let a second one run.
+        let made = CreateMutexW(None, true, PCWSTR(name.as_ptr())).is_ok();
+        made && GetLastError() != ERROR_ALREADY_EXISTS
     }
 }
 

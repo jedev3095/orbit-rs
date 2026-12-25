@@ -57,8 +57,12 @@ fn vault_saves_and_reloads_with_dpapi() {
         ..Account::default()
     });
     v.save().unwrap();
+    v.data.accounts[0].alias = "b".into();
     v.save().unwrap();
-    assert!(dir.join("vault.dat.backup").exists());
+    let previous = std::fs::read(dir.join("vault.dat.backup")).unwrap();
+    // An unchanged save, as on shutdown, keeps the older copy.
+    v.save().unwrap();
+    assert_eq!(std::fs::read(dir.join("vault.dat.backup")).unwrap(), previous);
     let mut again = Vault::new(&dir);
     again.load().unwrap();
     assert_eq!(again.data.accounts.len(), 1);
@@ -129,19 +133,13 @@ fn csv_import_marks_unknown_sites_and_rejects_ragged_rows() {
 }
 
 #[test]
-fn cookie_and_origin_validation() {
+fn cookie_validation() {
     assert!(clean_cookie("short").is_err());
     assert!(clean_cookie(&format!("{}\r\nX: y", "a".repeat(30))).is_err());
     assert_eq!(
         clean_cookie(&format!(".ROBLOSECURITY={}; Path=/", "a".repeat(30))).unwrap(),
         "a".repeat(30)
     );
-    assert!(trusted_origin("http://orbit.localhost/index.html"));
-    assert!(!trusted_origin(
-        "http://orbit.localhost.evil.com/index.html"
-    ));
-    assert!(!trusted_origin("https://orbit.localhost/index.html"));
-    assert!(!trusted_origin("http://orbit.localhost/other.html"));
 }
 
 #[test]
@@ -297,6 +295,7 @@ fn combined_import_persists_both_stores() {
             ..Default::default()
         }],
         logins: vec![login("synthetic", "synthetic-password")],
+        ..Default::default()
     };
     let result = legacy::apply(&mut vault, &mut creds, data).unwrap();
     assert_eq!((result.accounts_added, result.passwords_added), (1, 1));
@@ -332,7 +331,8 @@ fn blocked_password_rename_rolls_back_both_stores() {
                 ..Default::default()
             }],
             logins: vec![login("synthetic", "synthetic-password")],
-        };
+        ..Default::default()
+    };
         assert!(legacy::apply(&mut vault, &mut creds, data).is_err());
         assert_eq!(before, std::fs::read(vault.file()).ok());
         assert_eq!(passwords, std::fs::read(&path).unwrap());
@@ -355,6 +355,7 @@ fn password_import_is_validated_before_account_files_change() {
     let data = legacy::ImportData {
         accounts: vec![account],
         logins: vec![login("synthetic", &"x".repeat(4097))],
+        ..Default::default()
     };
     assert!(legacy::apply(&mut vault, &mut credentials, data).is_err());
     assert!(vault.data.accounts.is_empty());
@@ -381,8 +382,9 @@ fn unavailable_password_store_cannot_partially_import_accounts() {
             &mut credentials,
             legacy::ImportData {
                 accounts: vec![account],
-                logins: vec![login("synthetic", "synthetic-password")]
-            }
+                logins: vec![login("synthetic", "synthetic-password")],
+        ..Default::default()
+    }
         )
         .is_err()
     );
@@ -486,4 +488,43 @@ fn private_launch_requires_resolved_access_and_preserves_account_launching() {
     assert_eq!(params["accessCode"], uuid);
     assert_eq!(params["linkCode"], "12345678901234567890");
     assert_eq!(params["browserTrackerId"], "track");
+}
+
+#[test]
+fn importing_a_backup_keeps_live_sessions_and_restores_the_library() {
+    let account = |token: &str| Account {
+        user_id: 9,
+        username: "a".into(),
+        security_token: token.repeat(30),
+        ..Account::default()
+    };
+    let dir = scratch("restore");
+    let mut vault = Vault::new(&dir);
+    let mut creds = CredentialVault::new(&dir);
+    let mut backup = Database {
+        accounts: vec![account("o")],
+        groups: vec!["G".into()],
+        ..Database::default()
+    };
+    backup.settings.launch_delay = 20;
+    backup.settings.api_enabled = true;
+    let bytes = vault::encode_backup(&backup, PASS).unwrap();
+    let mut import = |vault: &mut Vault| {
+        let data = legacy::read_contents(&bytes, PASS).unwrap();
+        legacy::apply(vault, &mut creds, data).unwrap();
+    };
+    import(&mut vault);
+    assert_eq!(vault.data.groups, ["G"]);
+    assert_eq!(vault.data.settings.launch_delay, 20);
+    assert!(!vault.data.settings.api_enabled);
+
+    vault.data.accounts[0].security_token = "n".repeat(30);
+    vault.data.settings.launch_delay = 5;
+    import(&mut vault);
+    assert_eq!(vault.data.accounts[0].security_token, "n".repeat(30));
+    assert_eq!(vault.data.settings.launch_delay, 5);
+
+    vault.data.accounts[0].rt.status = "Needs login".into();
+    import(&mut vault);
+    assert_eq!(vault.data.accounts[0].security_token, "o".repeat(30));
 }

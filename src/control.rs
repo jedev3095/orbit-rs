@@ -205,6 +205,7 @@ async fn command(State(s): State<Shared>, request: Request) -> Response {
         .next()
         .unwrap_or("")
         .to_string();
+    let supplied = request.headers().get(header::AUTHORIZATION).cloned();
     let bytes = match axum::body::to_bytes(request.into_body(), MAX_BODY_BYTES).await {
         Ok(b) => b,
         Err(_) => {
@@ -225,7 +226,15 @@ async fn command(State(s): State<Shared>, request: Request) -> Response {
             );
         }
     };
-    match s.app.command(&action, &payload).await {
+    // The body may have arrived after the token was rotated or the API disabled.
+    let supplied = supplied.as_ref().and_then(|v| v.to_str().ok());
+    if s.stop.is_cancelled() || !authorized(&s.token.read().unwrap(), supplied) {
+        return deny(StatusCode::UNAUTHORIZED, "Unauthorized");
+    }
+    // Spawned so a client that disconnects cannot drop a launch half way.
+    let app = s.app.clone();
+    let task = tokio::spawn(async move { app.command(&action, &payload).await });
+    match task.await.unwrap_or_else(|_| Err("Request failed.".into())) {
         Ok(result) => (
             StatusCode::OK,
             [(header::CACHE_CONTROL, "no-store")],
@@ -248,6 +257,7 @@ async fn command(State(s): State<Shared>, request: Request) -> Response {
 async fn nexus(
     State(s): State<Shared>,
     Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(id) = q.get("accountId").and_then(|v| Uuid::parse_str(v).ok()) else {
@@ -261,21 +271,26 @@ async fn nexus(
     }
     upgrade
         .max_message_size(MAX_WS_BYTES)
-        .on_upgrade(move |socket| serve_socket(s, id, socket))
+        .on_upgrade(move |socket| serve_socket(s, id, headers, socket))
 }
 
-async fn serve_socket(s: Shared, id: Uuid, socket: WebSocket) {
+async fn serve_socket(s: Shared, id: Uuid, headers: HeaderMap, socket: WebSocket) {
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = unbounded_channel::<String>();
     let serial = s.counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let kill = CancellationToken::new();
-    if let Some((_, _, old)) = s
-        .clients
-        .lock()
-        .unwrap()
-        .insert(id, (serial, tx.clone(), kill.clone()))
     {
-        old.cancel();
+        let mut clients = s.clients.lock().unwrap();
+        // Checked under the lock: the token may have rotated since `guard` ran.
+        let supplied = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok());
+        if !authorized(&s.token.read().unwrap(), supplied) {
+            return;
+        }
+        if let Some((_, _, old)) = clients.insert(id, (serial, tx.clone(), kill.clone())) {
+            old.cancel();
+        }
     }
     s.app.info("Nexus client connected.");
     s.app.notify();

@@ -86,10 +86,7 @@ impl Backups {
             return Err("Choose an existing backup folder.".into());
         }
         let next = Policy {
-            folder: target
-                .to_string_lossy()
-                .trim_start_matches(r"\\?\")
-                .to_string(),
+            folder: plain_path(&target.to_string_lossy()),
             password: password.into(),
             ..Policy::default()
         };
@@ -100,10 +97,16 @@ impl Backups {
         Ok(())
     }
 
-    pub fn disable(&mut self) {
-        let _ = std::fs::remove_file(&self.file);
+    pub fn disable(&mut self) -> Res<()> {
+        match std::fs::remove_file(&self.file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err("Scheduled backups could not be disabled. Try again.".into());
+            }
+            _ => {}
+        }
         self.policy = None;
         self.last_error.clear();
+        Ok(())
     }
 
     pub fn due(&self) -> bool {
@@ -113,6 +116,14 @@ impl Backups {
         }
         p.last_success
             .is_none_or(|t| (Utc::now() - t).num_seconds() >= BACKUP_EVERY_SECS)
+    }
+}
+
+/// Drops the verbatim prefix `canonicalize` adds, keeping network paths absolute.
+fn plain_path(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.trim_start_matches(r"\\?\").to_string(),
     }
 }
 
@@ -154,15 +165,11 @@ impl App {
             let stamp = Utc::now().format("%Y%m%d-%H%M%S-%6f");
             let path = Path::new(&policy.folder).join(format!("Orbit-{}-{stamp}.orbit", policy.id));
             let bytes = vault::encode_backup(&data, &policy.password)?;
-            let tmp = path.with_extension("orbit.tmp");
-            std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-            std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+            crypto::atomic_write(&path, &bytes, false).map_err(|e| e.to_string())?;
             if let Some(list) = logins {
                 let bytes = creds::encode_export(&list, &policy.password)?;
                 let pw = path.with_extension("orbitlogins");
-                let tmp = path.with_extension("orbitlogins.tmp");
-                std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-                std::fs::rename(&tmp, &pw).map_err(|e| e.to_string())?;
+                crypto::atomic_write(&pw, &bytes, false).map_err(|e| e.to_string())?;
                 prune(&policy.folder, &policy.id, ".orbitlogins");
             }
             prune(&policy.folder, &policy.id, ".orbit");

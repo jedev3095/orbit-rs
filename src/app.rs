@@ -6,7 +6,7 @@ use crate::platform::{self, MultiInstanceGuard};
 use crate::roblox::RobloxApi;
 use crate::vault::Vault;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tao::event_loop::EventLoopProxy;
@@ -82,6 +82,10 @@ pub struct Inner {
     pub refresh: crate::refresh::RefreshState,
     pub backups: crate::backups::Backups,
     pub sign_in_windows: Vec<(Uuid, bool)>,
+    /// Launches stopped before their process was found.
+    pub stopped_launches: HashSet<String>,
+    /// Times each account was stopped, so a queued launch can tell it was.
+    pub stop_requests: HashMap<Uuid, u64>,
 }
 
 pub struct App {
@@ -93,6 +97,8 @@ pub struct App {
     pub active_launch: Mutex<Option<CancellationToken>>,
     pub lifetime: CancellationToken,
     pub dir: PathBuf,
+    /// Serializes starting, stopping and re-keying the local API.
+    settings_gate: Mutex<()>,
 }
 
 impl App {
@@ -123,6 +129,8 @@ impl App {
                 refresh: Default::default(),
                 backups,
                 sign_in_windows: vec![],
+                stopped_launches: HashSet::new(),
+                stop_requests: HashMap::new(),
             }),
             api: RobloxApi::new(),
             proxy,
@@ -131,6 +139,7 @@ impl App {
             active_launch: Mutex::new(None),
             lifetime: CancellationToken::new(),
             dir,
+            settings_gate: Mutex::new(()),
         })
     }
 
@@ -200,7 +209,7 @@ impl App {
     }
 
     pub fn save_vault(&self) -> Res<()> {
-        self.lock().vault.save()
+        self.lock().vault.save().map(drop)
     }
 
     pub fn is_running(a: &Account) -> bool {
@@ -325,6 +334,11 @@ impl App {
         if self.demo {
             return Ok(());
         }
+        let _gate = self.settings_gate.lock().unwrap_or_else(|e| e.into_inner());
+        self.reconcile_settings()
+    }
+
+    fn reconcile_settings(self: &Arc<Self>) -> Res<()> {
         let multi_failure = self.ensure_multi().err();
         let (enabled, port, token) = {
             let g = self.lock();
@@ -335,7 +349,7 @@ impl App {
             let g = self.lock();
             g.server
                 .as_ref()
-                .is_some_and(|srv| !enabled || srv.port != port)
+                .is_some_and(|srv| !enabled || srv.port != port || !srv.is_running())
         };
         if stale {
             if let Some(s) = self.lock().server.take() {
@@ -346,7 +360,6 @@ impl App {
             match ControlServer::start(self.clone(), port, token) {
                 Ok(server) => self.lock().server = Some(server),
                 Err(_) => {
-                    self.lock().vault.data.settings.api_enabled = false;
                     return Err(
                         "Local control server could not start. Check that the port is available."
                             .into(),
@@ -392,6 +405,7 @@ impl App {
             "rotateApiToken" => {
                 let token = random_token();
                 {
+                    let _gate = self.settings_gate.lock().unwrap_or_else(|e| e.into_inner());
                     let mut g = self.lock();
                     let previous =
                         std::mem::replace(&mut g.vault.data.settings.api_token, token.clone());
@@ -407,7 +421,7 @@ impl App {
                 Ok(Value::Null)
             }
             "disableBackups" => {
-                self.lock().backups.disable();
+                self.lock().backups.disable()?;
                 self.info("Scheduled backups disabled.");
                 Ok(Value::Null)
             }
@@ -501,12 +515,18 @@ impl App {
                 self.require_live()?;
                 let mut names = HashMap::new();
                 for id in ids(p)? {
-                    let account = self.find(id)?;
-                    match self
+                    let Ok(account) = self.find(id) else {
+                        continue;
+                    };
+                    let outcome = self
                         .api
                         .refresh(&account.security_token, account.user_id)
-                        .await
-                    {
+                        .await;
+                    // A sign-in during the request makes this answer stale.
+                    if !self.find(id).is_ok_and(|a| a.security_token == account.security_token) {
+                        continue;
+                    }
+                    match outcome {
                         Ok((identity, status, robux, thumbnail)) => {
                             names.insert(id, (identity.username, identity.display_name));
                             self.update_account(id, |a| {
@@ -575,12 +595,18 @@ impl App {
                 Ok(Value::Null)
             }
             "stop" => {
+                let mut failures = Vec::new();
                 for id in ids(p)? {
-                    let a = self.find(id)?;
-                    self.stop_account(&a)?;
+                    if let Err(error) = self.find(id).and_then(|a| self.stop_account(&a)) {
+                        failures.push(error);
+                    }
                 }
                 self.notify();
-                Ok(Value::Null)
+                if failures.is_empty() {
+                    Ok(Value::Null)
+                } else {
+                    Err(failures.join(" "))
+                }
             }
             "addGame" => {
                 self.require_live()?;
@@ -626,6 +652,8 @@ impl App {
                     .await?)
             }
             "settings" => {
+                // Held from saving to applying, so each request reports its own result.
+                let gate = self.settings_gate.lock().unwrap_or_else(|e| e.into_inner());
                 self.lock().vault.change(|data| {
                     let s = &mut data.settings;
                     s.multi_instance = flag("multiInstance");
@@ -643,7 +671,8 @@ impl App {
                     };
                     Ok(())
                 })?;
-                let applied = self.apply_settings();
+                let applied = self.reconcile_settings();
+                drop(gate);
                 self.notify();
                 if let Err(error) = applied {
                     self.save_vault()?;
@@ -669,6 +698,12 @@ impl App {
             "accountTool" => {
                 self.require_live()?;
                 let account = self.find(target()?)?;
+                // These act as the saved session, so it must be this account's.
+                if text("tool", "") != "profile"
+                    && self.api.identify(&account.security_token).await?.user_id != account.user_id
+                {
+                    return Err("This saved session belongs to another account. Refresh the selected account's sign-in.".into());
+                }
                 let result = self
                     .api
                     .account_tool(

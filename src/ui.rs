@@ -203,6 +203,7 @@ fn clear_browser_login(site: &WebView) -> Res<()> {
     let cookies = site
         .cookies()
         .map_err(|_| "Could not read the account browser's cookies.")?;
+    let mut deleted = false;
     for cookie in cookies {
         let domain = cookie.domain().unwrap_or("").trim_start_matches('.');
         if cookie.name() == ".ROBLOSECURITY"
@@ -218,7 +219,26 @@ fn clear_browser_login(site: &WebView) -> Res<()> {
                     )
                 }
                 .map_err(|_| "Could not remove an old login from the account browser.")?;
+                deleted = true;
             }
+        }
+    }
+    // Deletes are asynchronous too: navigating early would send the old login.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while deleted {
+        deleted = false;
+        for url in [HOME_URL, "https://users.roblox.com/"] {
+            deleted |= site
+                .cookies_for_url(url)
+                .map_err(|_| "Could not confirm the old login was removed.")?
+                .iter()
+                .any(|c| c.name() == ".ROBLOSECURITY");
+        }
+        if deleted {
+            if std::time::Instant::now() >= deadline {
+                return Err("Could not remove an old login from the account browser.".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
     Ok(())
@@ -1583,14 +1603,24 @@ impl Shell {
         let credential = match self.browser_mut(wid) {
             Some(b) => {
                 b.capturing = false;
-                b.credential
+                // Only link a login that was actually filled in.
+                b.credential.filter(|_| b.filled)
             }
             None => return,
         };
         match r {
             Ok(acct) => {
                 if let Some(id) = credential {
-                    if self.app.lock().creds.link(id, acct.user_id).is_err() {
+                    let mut g = self.app.lock();
+                    // Filled values can be retyped by hand, so the login must still match.
+                    let matches = g.creds.get(id).is_ok_and(|l| {
+                        l.username.eq_ignore_ascii_case(&acct.username)
+                            || l.linked_user_id == Some(acct.user_id)
+                            || (l.username.contains('@') && l.linked_user_id.is_none())
+                    });
+                    let failed = matches && g.creds.link(id, acct.user_id).is_err();
+                    drop(g);
+                    if failed {
                         self.app.log(
                             "Account session saved, but its saved-login link could not be updated.",
                             "warning",
@@ -1955,7 +1985,7 @@ impl Shell {
                     .await
                     .map_err(|e| e.to_string())?;
                     if let Some(path) = path {
-                        std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+                        crate::crypto::atomic_write(&path, &bytes, false).map_err(|e| e.to_string())?;
                     }
                     Ok(Value::Null)
                 });
@@ -2185,9 +2215,15 @@ async fn run_quick(app: Arc<App>, px: Proxy, wid: WindowId, cancel: Cancellation
         post(json!({ "type": "code", "code": code }));
         let _ = px.send_event(UserEvent::Post(wid, json!({ "type": "status", "text": "In your browser, sign in if needed. Enter this code in Roblox Quick Login, review the account, then approve. Orbit will add it automatically." }).to_string()));
         let _ = platform::open_url(quick::BROWSER_URL);
+        let mut failures = 0;
         while chrono::Utc::now() < q.expires {
             tokio::select! { _ = tokio::time::sleep(Duration::from_secs(3)) => {}, _ = cancel.cancelled() => return Ok(()) }
-            let state = q.status().await?;
+            let state = match q.status().await {
+                Ok(state) => { failures = 0; state }
+                // One timeout or rate limit must not end the sign-in.
+                Err(_) if failures < 4 => { failures += 1; continue; }
+                Err(e) => return Err(e),
+            };
             if state == "Cancelled" { return Err("You cancelled this sign-in in Roblox. Close this window and start again.".into()); }
             if state != "Validated" { continue; }
             let cookie = q.redeem().await?; redeemed = true;
@@ -2421,7 +2457,11 @@ async fn import(app: Arc<App>, proxy: Proxy, p: Value) -> Res<Value> {
         let inner = &mut *g;
         legacy::apply(&mut inner.vault, &mut inner.creds, data)?
     };
-    app.info(&format!("Imported {} new accounts; matching sessions were refreshed. Added {} saved passwords to the encrypted password manager.", result.accounts_added, result.passwords_added));
+    // Restored settings take effect now rather than at the next start.
+    if let Err(error) = app.apply_settings() {
+        app.log(&error, "warning");
+    }
+    app.info(&format!("Imported {} new accounts; saved sessions were kept unless they had expired. Added {} saved passwords to the encrypted password manager.", result.accounts_added, result.passwords_added));
     Ok(
         json!({ "count": result.accounts_added, "passwordsFound": found, "passwordsAdded": result.passwords_added }),
     )
@@ -2446,7 +2486,7 @@ async fn export(app: Arc<App>, p: Value) -> Res<Value> {
     let Some(path) = path else {
         return Ok(Value::Null);
     };
-    std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+    crate::crypto::atomic_write(&path, &bytes, false).map_err(|e| e.to_string())?;
     app.info("Encrypted backup saved.");
     Ok(Value::Null)
 }

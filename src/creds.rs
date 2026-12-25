@@ -317,12 +317,17 @@ impl CredentialVault {
             crypto::stage_write(&self.path, &protected, true).map_err(|e| e.to_string())?;
         let file = vault.file();
         let existed = file.try_exists().map_err(|e| e.to_string())?;
-        vault.save()?;
+        // Kept in memory so a rollback leaves the recovery copy in place.
+        let before = existed
+            .then(|| std::fs::read(&file))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let written = vault.save()?;
         if let Err(error) = staged.commit() {
-            let rollback = if existed {
-                std::fs::rename(file.with_extension("dat.backup"), &file)
-            } else {
-                std::fs::remove_file(&file)
+            let rollback = match before {
+                _ if !written => Ok(()),
+                Some(bytes) => crypto::atomic_write(&file, &bytes, false),
+                None => std::fs::remove_file(&file),
             };
             rollback.map_err(|e| format!("Password import failed ({error}). Account rollback failed ({e}). Check the vault backup before continuing."))?;
             return Err(error.to_string());

@@ -40,11 +40,27 @@ impl Vault {
         Ok(())
     }
 
-    pub fn save(&self) -> Res<()> {
+    /// Returns whether the file was rewritten, and so whether `.backup` is fresh.
+    pub fn save(&self) -> Res<bool> {
         let mut plain = serde_json::to_vec_pretty(&self.data).map_err(|e| e.to_string())?;
+        // Rewriting identical data would replace the recoverable previous copy.
+        if let Some(mut saved) = std::fs::read(self.file())
+            .ok()
+            .and_then(|bytes| crypto::unprotect(&bytes, Some(ENTROPY)).ok())
+        {
+            // Compared as values: map fields serialize in no fixed order.
+            let parse = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).ok();
+            let unchanged = parse(&saved).is_some_and(|old| parse(&plain) == Some(old));
+            zeroize::Zeroize::zeroize(&mut saved);
+            if unchanged {
+                zeroize::Zeroize::zeroize(&mut plain);
+                return Ok(false);
+            }
+        }
         let protected = crypto::protect(&plain, Some(ENTROPY));
         zeroize::Zeroize::zeroize(&mut plain);
-        crypto::atomic_write(&self.file(), &protected?, true).map_err(|e| e.to_string())
+        crypto::atomic_write(&self.file(), &protected?, true).map_err(|e| e.to_string())?;
+        Ok(true)
     }
 
     pub fn change<T>(&mut self, edit: impl FnOnce(&mut Database) -> Res<T>) -> Res<T> {
@@ -96,6 +112,22 @@ impl Vault {
     #[cfg(test)]
     pub fn merge(&mut self, accounts: Vec<Account>) -> Res<usize> {
         self.change(|data| Self::merge_into(data, accounts))
+    }
+
+    /// Merges an imported file. A file may hold older sessions than the vault, so
+    /// a saved one is replaced only when it is known to have expired.
+    pub fn import_into(data: &mut Database, accounts: Vec<Account>) -> Res<usize> {
+        let keep: Vec<(i64, String)> = data
+            .accounts
+            .iter()
+            .filter(|a| a.rt.status != "Needs login")
+            .map(|a| (a.user_id, a.security_token.clone()))
+            .collect();
+        let accounts = accounts
+            .into_iter()
+            .filter(|a| !keep.iter().any(|(user, _)| *user == a.user_id))
+            .collect();
+        Self::merge_into(data, accounts)
     }
 
     pub fn merge_into(data: &mut Database, accounts: Vec<Account>) -> Res<usize> {

@@ -218,6 +218,8 @@ impl App {
                 self.update_account(*id, |a| a.rt.relaunch_attempts = 0);
             }
         }
+        // Taken before queueing: a later Stop removes that account from this request.
+        let stops: Vec<u64> = ids.iter().map(|id| self.stop_count(*id)).collect();
         let _permit = tokio::select! {
             p = self.queue.acquire() => p.map_err(|_| "Orbit is shutting down.".to_string())?,
             _ = cancel.cancelled() => return Err("Launch cancelled.".into()),
@@ -228,7 +230,10 @@ impl App {
         self.lock().launching = true;
         self.notify();
         let (mut launched, mut failed, mut cancelled) = (0usize, 0usize, false);
-        'queue: for id in &ids {
+        'queue: for (id, stops) in ids.iter().zip(stops) {
+            if self.stop_count(*id) != stops {
+                continue;
+            }
             if active.is_cancelled() || self.lifetime.is_cancelled() {
                 cancelled = true;
                 break;
@@ -252,7 +257,7 @@ impl App {
                     t = self.api.ticket(&account.security_token, account.user_id) => t.map_err(|e| (e.message.clone(), e.requires_login()))?,
                     _ = active.cancelled() => return Err(("cancelled".to_string(), false)),
                 };
-                if self.find(*id).is_err() { return Err(("cancelled".to_string(), false)); }
+                if self.find(*id).is_err() { return Err(("The account was removed.".to_string(), false)); }
                 if self.lock().vault.data.settings.close_previous {
                     self.stop_process(*id).map_err(|e| (e, false))?;
                 }
@@ -260,7 +265,29 @@ impl App {
                 let query = target.query_with_private(&tracker,private.as_ref()).map_err(|e| (e, false))?;
                 let launcher = format!("https://assetgame.roblox.com/game/PlaceLauncher.ashx?{query}");
                 let url = format!("roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{}+placelauncherurl:{}+browsertrackerid:{tracker}+robloxLocale:en_us+gameLocale:en_us+channel:+LaunchExp:InApp", chrono::Utc::now().timestamp_millis(), enc(&launcher));
-                platform::start_protocol(&url).map_err(|e| (e, false))?;
+                // Recorded before dispatch so a Stop during the call has something to act on.
+                let previous = {
+                    let mut g = self.lock();
+                    if active.is_cancelled() {
+                        return Err(("cancelled".to_string(), false));
+                    }
+                    if g.stop_requests.get(id).copied().unwrap_or(0) != stops {
+                        return Err(("stopped".to_string(), false));
+                    }
+                    let Some(a) = g.vault.data.accounts.iter_mut().find(|a| a.id == *id) else {
+                        return Err(("The account was removed.".to_string(), false));
+                    };
+                    std::mem::replace(&mut a.rt.tracker, tracker.clone())
+                };
+                if let Err(error) = platform::start_protocol(&url) {
+                    self.update_account(*id, |a| {
+                        if a.rt.tracker == tracker {
+                            a.rt.tracker = previous;
+                        }
+                    });
+                    self.lock().stopped_launches.remove(&tracker);
+                    return Err((error, false));
+                }
                 Ok(tracker)
             }.await;
             match outcome {
@@ -269,14 +296,14 @@ impl App {
                     self.info(&format!("Launching @{}.", account.username));
                     let saved = {
                         let mut g = self.lock();
-                        let Some(a) = g.vault.data.accounts.iter_mut().find(|a| a.id == *id) else {
-                            continue;
-                        };
-                        a.rt.process_id = None;
-                        a.rt.process_started = None;
-                        a.rt.process_name.clear();
-                        a.rt.tracker = tracker.clone();
-                        a.rt.status = "Launching".into();
+                        // A different tracker means it was stopped during dispatch.
+                        let current = g.vault.data.accounts.iter_mut().find(|a| a.id == *id);
+                        if let Some(a) = current.filter(|a| a.rt.tracker == tracker) {
+                            a.rt.process_id = None;
+                            a.rt.process_started = None;
+                            a.rt.process_name.clear();
+                            a.rt.status = "Launching".into();
+                        }
                         g.vault.change(|data| record_launch(data, *id, &target))
                     };
                     if let Err(error) = saved {
@@ -286,6 +313,7 @@ impl App {
                     let id = *id;
                     tokio::spawn(async move { app.associate(id, tracker).await });
                 }
+                Err((message, _)) if message == "stopped" => {}
                 Err((message, _)) if message == "cancelled" => {
                     cancelled = true;
                     break 'queue;
@@ -293,7 +321,7 @@ impl App {
                 Err((message, requires_login)) => {
                     failed += 1;
                     self.set_failure(*id, &message, &ticket, requires_login, "Launch failed");
-                    let shown = self.find(*id).map(|a| a.rt.last_error).unwrap_or_default();
+                    let shown = self.find(*id).map(|a| a.rt.last_error).unwrap_or(message);
                     self.log(&format!("@{}: {shown}", account.username), "error");
                 }
             }
@@ -319,9 +347,17 @@ impl App {
     async fn associate(self: Arc<Self>, id: Uuid, tracker: String) {
         for _ in 0..ASSOCIATE_TRIES {
             tokio::select! { _ = tokio::time::sleep(Duration::from_secs(1)) => {}, _ = self.lifetime.cancelled() => return }
-            let Ok(account) = self.find(id) else { return };
-            if account.rt.tracker != tracker {
-                return;
+            {
+                let g = self.lock();
+                let current = g
+                    .vault
+                    .data
+                    .accounts
+                    .iter()
+                    .any(|a| a.id == id && a.rt.tracker == tracker);
+                if !current && !g.stopped_launches.contains(&tracker) {
+                    return;
+                }
             }
             let t = tracker.clone();
             let Ok(Some(identity)) = tokio::task::spawn_blocking(move || platform::find(&t)).await
@@ -329,7 +365,16 @@ impl App {
                 continue;
             };
             let window = {
+                // One lock for this check and publishing the process, so Stop cannot slip between.
                 let mut g = self.lock();
+                if g.stopped_launches.remove(&tracker) {
+                    drop(g);
+                    let (pid, started) = (Some(identity.id), Some(identity.started));
+                    if !platform::stop(pid, started, &identity.name) {
+                        self.log("A client that was stopped while starting is still running.", "warning");
+                    }
+                    return;
+                }
                 let remember = g.vault.data.settings.remember_windows;
                 let Some(account) = g.vault.data.accounts.iter_mut().find(|a| a.id == id) else {
                     return;
@@ -347,34 +392,52 @@ impl App {
             self.notify();
             return;
         }
-        let still = self
-            .find(id)
-            .map(|a| a.rt.tracker == tracker)
-            .unwrap_or(false);
-        if still {
-            let message = "The client launch was requested, but its process could not be verified. Automatic retries are paused to avoid opening extra clients.";
-            let name = self
-                .update_account(id, |a| {
-                    a.rt.status = "Launch unverified".into();
-                    a.rt.last_error = message.into();
-                    a.username.clone()
-                })
-                .unwrap_or_default();
+        self.lock().stopped_launches.remove(&tracker);
+        let message = "The client launch was requested, but its process could not be verified. Automatic retries are paused to avoid opening extra clients.";
+        let name = self.update_account(id, |a| {
+            (a.rt.tracker == tracker).then(|| {
+                a.rt.status = "Launch unverified".into();
+                a.rt.last_error = message.into();
+                a.username.clone()
+            })
+        });
+        if let Some(name) = name.flatten() {
             self.log(&format!("@{name}: {message}"), "warning");
         }
     }
 
     fn stop_process(&self, id: Uuid) -> Res<()> {
-        self.update_account(id, |a| {
-            if self.demo {
-                return Ok(());
-            }
-            stop_tracked(a, platform::stop)
-        })
-        .ok_or("Account not found.")?
+        if self.demo {
+            return self.find(id).map(drop);
+        }
+        // Marking a pending launch and clearing its tracker happen under one lock.
+        let mut g = self.lock();
+        let inner = &mut *g;
+        let a = inner
+            .vault
+            .data
+            .accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or("Account not found.")?;
+        let tracker = a.rt.tracker.clone();
+        // A client that already exited counts as stopped.
+        stop_tracked(a, |pid, started, name| {
+            platform::stop(pid, started, name) || !platform::is_running(pid, started, name)
+        })?;
+        // A newer launch may still be starting beside the process just stopped.
+        if !tracker.is_empty() {
+            inner.stopped_launches.insert(tracker);
+        }
+        Ok(())
+    }
+
+    fn stop_count(&self, id: Uuid) -> u64 {
+        self.lock().stop_requests.get(&id).copied().unwrap_or(0)
     }
 
     pub fn stop_account(&self, a: &Account) -> Res<()> {
+        *self.lock().stop_requests.entry(a.id).or_default() += 1;
         self.cancel_relaunch(a.id);
         self.stop_process(a.id)?;
         self.info(&format!("Stopped tracking @{}.", a.username));
@@ -458,6 +521,9 @@ impl App {
 
     async fn retry(self: &Arc<Self>, id: Uuid, token: CancellationToken) {
         loop {
+            if token.is_cancelled() {
+                return self.clear_queued(id);
+            }
             let Ok(mut account) = self.find(id) else {
                 return;
             };
@@ -474,11 +540,11 @@ impl App {
                 .unwrap_or(RETRY_LIMIT);
             self.notify();
             let wait = (account.relaunch_seconds.max(1) as f64) * 2f64.powi(attempts as i32 - 1);
-            tokio::select! { _ = tokio::time::sleep(Duration::from_secs_f64(wait)) => {}, _ = token.cancelled() => return }
+            tokio::select! { _ = tokio::time::sleep(Duration::from_secs_f64(wait)) => {}, _ = token.cancelled() => return self.clear_queued(id) }
             let Ok(fresh) = self.find(id) else { return };
             account = fresh;
             if !account.auto_relaunch || App::is_running(&account) {
-                return;
+                return self.clear_queued(id);
             }
             match self
                 .launch(
@@ -492,12 +558,25 @@ impl App {
                 )
                 .await
             {
-                Ok(r) if r.cancelled || r.launched > 0 => return,
+                Ok(r) if r.cancelled => return self.clear_queued(id),
+                Ok(r) if r.launched > 0 => return,
                 Ok(_) => {}
+                Err(_) if token.is_cancelled() => return self.clear_queued(id),
                 Err(_) => break,
             }
         }
-        self.give_up(id);
+        if !token.is_cancelled() {
+            self.give_up(id);
+        }
+    }
+
+    /// A cancelled relaunch must not keep showing as queued.
+    fn clear_queued(&self, id: Uuid) {
+        self.update_account(id, |a| {
+            if a.rt.status.starts_with("Relaunch queued") {
+                a.rt.status = "Closed".into();
+            }
+        });
     }
 
     fn give_up(&self, id: Uuid) {
