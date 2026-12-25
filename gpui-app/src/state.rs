@@ -169,11 +169,26 @@ impl View {
             .filter(|a| self.group.is_empty() || a.group == self.group)
             .filter(|a| matches(a, &query))
             .collect();
+        self.order(&mut rows);
+        rows.into_iter().map(|a| a.id).collect()
+    }
+
+    fn order(&self, rows: &mut [&Account]) {
         match self.sort {
             Sort::Name => rows.sort_by_key(|a| a.username.to_lowercase()),
             Sort::Recent => rows.sort_by_key(|a| std::cmp::Reverse(a.last_use)),
             Sort::Robux => rows.sort_by_key(|a| std::cmp::Reverse(a.robux.unwrap_or(0))),
         }
+    }
+
+    /// Every selected account, shown or not, in the table's sort order.
+    pub fn selected_in_order(&self, data: &Snapshot) -> Vec<Uuid> {
+        let mut rows: Vec<&Account> = data
+            .accounts
+            .iter()
+            .filter(|a| self.selected.contains(&a.id))
+            .collect();
+        self.order(&mut rows);
         rows.into_iter().map(|a| a.id).collect()
     }
 

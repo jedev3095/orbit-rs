@@ -33,6 +33,25 @@ pub(super) fn page(id: &'static str) -> Stateful<Div> {
 }
 
 impl Dashboard {
+    /// Applies "Hide usernames" to the `@name` mentions in a log line.
+    pub(super) fn masked(&self, message: &str) -> String {
+        if !self.data.settings.hide_usernames {
+            return message.to_owned();
+        }
+        let mut parts = message.split('@');
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let end = part
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(part.len());
+            let (name, rest) = part.split_at(end);
+            let known = self.data.accounts.iter().find(|a| a.username == name);
+            out.push_str(&known.map_or_else(|| "a hidden account".into(), |a| self.display_name(a)));
+            out.push_str(rest);
+        }
+        out
+    }
+
     fn activity_row(&self, entry: &Activity) -> Div {
         let time = entry.time.with_timezone(&chrono::Local);
         let marker = if entry.kind == "error" {
@@ -48,7 +67,7 @@ impl Dashboard {
             .border_color(rgb(LINE))
             .child(text(time.format("%H:%M:%S").to_string(), 12., SUBTLE))
             .child(dot(marker))
-            .child(text(entry.message.clone(), 12., INK).flex_1().min_w_0())
+            .child(text(self.masked(&entry.message), 12., INK).flex_1().min_w_0())
     }
 
     pub(super) fn activity_page(&self) -> Stateful<Div> {

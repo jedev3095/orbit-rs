@@ -44,6 +44,8 @@ pub enum UserEvent {
         title: String,
         intro: String,
         rows: Vec<Value>,
+        /// Accounts are being imported too, so no login need be ticked.
+        accounts: bool,
         done: oneshot::Sender<Option<Vec<usize>>>,
     },
     AccountAccepted(Uuid),
@@ -460,6 +462,8 @@ impl App {
                     g.vault.data = previous;
                     return Err(error);
                 }
+                drop(g);
+                self.notify();
                 Ok(Value::Null)
             }
             "editAccount" => {

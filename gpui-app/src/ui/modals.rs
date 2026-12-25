@@ -55,6 +55,31 @@ impl Dashboard {
         cx.notify();
     }
 
+    /// Moves the keyboard into a newly opened dialog, so typing or pasting a
+    /// secret cannot land in the field behind it.
+    pub(super) fn focus_modal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(modal) = &self.modal else {
+            return;
+        };
+        if modal.serial == self.focused_modal {
+            return;
+        }
+        self.focused_modal = modal.serial;
+        let input = match &modal.kind {
+            Kind::Cookie(input)
+            | Kind::NewGroup(input)
+            | Kind::ManageGroup(_, input)
+            | Kind::Import(input)
+            | Kind::AddPlace(input) => Some(input.clone()),
+            Kind::Export(fields) | Kind::BackupSetup(fields) => Some(fields.first()),
+            _ => None,
+        };
+        match input {
+            Some(input) => input.update(cx, |state, cx| state.focus(w, cx)),
+            None => w.blur(cx),
+        }
+    }
+
     fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.modal = None;
         self.menu = None;

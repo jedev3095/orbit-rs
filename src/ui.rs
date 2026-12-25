@@ -773,8 +773,9 @@ impl Shell {
                 title,
                 intro,
                 rows,
+                accounts,
                 done,
-            } => self.open_review(target, title, intro, rows, done),
+            } => self.open_review(target, title, intro, rows, accounts, done),
             UserEvent::OpenBrowser {
                 owner,
                 request,
@@ -1109,9 +1110,10 @@ impl Shell {
         title: String,
         intro: String,
         rows: Vec<Value>,
+        accounts: bool,
         done: oneshot::Sender<Option<Vec<usize>>>,
     ) {
-        let data = json!({ "title": title, "intro": intro, "rows": rows, "accounts": false });
+        let data = json!({ "title": title, "intro": intro, "rows": rows, "accounts": accounts });
         if let Err(e) = self.page_window(
             target,
             "Review import — Orbit",
@@ -2271,6 +2273,7 @@ async fn ask_review(
     title: &str,
     intro: String,
     rows: Vec<Value>,
+    accounts: bool,
 ) -> Option<Vec<usize>> {
     let (tx, rx) = oneshot::channel();
     proxy
@@ -2278,6 +2281,7 @@ async fn ask_review(
             title: title.into(),
             intro,
             rows,
+            accounts,
             done: tx,
         })
         .ok()?;
@@ -2325,7 +2329,7 @@ async fn import_csv(app: Arc<App>, proxy: Proxy) -> Res<Value> {
         "{} records reviewed; {matched} matched Roblox automatically. Unrecognized or missing websites stay unchecked: tick only logins you know belong to Roblox. Different passwords/names stay separate; existing passwords are never overwritten. Passwords are hidden. CSV originals remain plaintext and unchanged.",
         plan.rows.len()
     );
-    let Some(picked) = ask_review(&proxy, "Review password import", intro, rows).await else {
+    let Some(picked) = ask_review(&proxy, "Review password import", intro, rows, false).await else {
         return Ok(Value::Null);
     };
     let chosen: Vec<SavedLogin> = plan
@@ -2377,7 +2381,7 @@ async fn restore(app: Arc<App>, proxy: Proxy, password: String) -> Res<Value> {
         "{} saved logins in this export. Different versions stay separate; existing passwords are never overwritten. Passwords are hidden.",
         list.len()
     );
-    let Some(picked) = ask_review(&proxy, "Review password import", intro, rows).await else {
+    let Some(picked) = ask_review(&proxy, "Review password import", intro, rows, false).await else {
         return Ok(Value::Null);
     };
     let chosen: Vec<SavedLogin> = list
@@ -2439,6 +2443,7 @@ async fn import(app: Arc<App>, proxy: Proxy, p: Value) -> Res<Value> {
             "Review RAM account and password import",
             intro,
             rows,
+            !data.accounts.is_empty(),
         )
         .await
         else {

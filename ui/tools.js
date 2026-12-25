@@ -141,7 +141,7 @@ function quick() {
 function toolbar() {
   const address = $('#address');
   let tabState = null;
-  const failNavigation = e => { $('#detail').textContent = e.message; $('#detail').dataset.tone = 'error'; };
+  const failNavigation = e => { $('#detail').textContent = $('#detail').title = e.message; $('#detail').dataset.tone = 'error'; };
   const send = (action, payload = {}) => call(action, payload).catch(failNavigation);
   const btn = (id, action) => { $(id).onclick = () => send(action); };
   btn('#back', 'back'); btn('#forward', 'forward'); btn('#reload', 'reload'); btn('#saved', 'saved'); btn('#capture', 'capture'); btn('#skip', 'skip'); btn('#stop', 'stop'); btn('#new-tab', 'newTab');
@@ -168,13 +168,13 @@ function toolbar() {
     if (m.url != null && document.activeElement !== address) address.value = m.url === 'about:blank' ? '' : m.url;
     if (m.focusAddress) { address.value = m.url === 'about:blank' ? '' : (m.url || ''); address.focus(); address.select(); }
     if (m.status != null) $('#status').textContent = m.status;
-    if (m.detail != null) $('#detail').textContent = m.detail;
+    if (m.detail != null) $('#detail').textContent = $('#detail').title = m.detail;
     if (m.tone != null) $('#detail').dataset.tone = m.tone;
     if (m.capture != null) $('#capture').disabled = !m.capture;
     if (m.saved != null) $('#saved').disabled = !m.saved;
     if (m.queued != null) for (const id of ['#skip', '#stop']) $(id).hidden = !m.queued;
   });
-  call('ready').catch(fail);
+  call('ready').catch(failNavigation);
 }
 
 ({ pm, review, quick, toolbar })[page]?.();

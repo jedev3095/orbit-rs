@@ -79,8 +79,10 @@ impl Dashboard {
     fn card_buttons(&self, game: &Game, browsing: bool, cx: &mut Context<Self>) -> Div {
         let place = game.place_id;
         let id = |name: &'static str| (name, place as usize);
+        // A saved place can also be in the results, and each card needs its own ID.
+        let use_id = if browsing { "use-found" } else { "use-saved" };
         let use_it = button(
-            id("use-place"),
+            id(use_id),
             "Use place",
             Some("play"),
             Tone::Primary(self.accent()),

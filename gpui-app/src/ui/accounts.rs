@@ -158,14 +158,20 @@ impl Dashboard {
             .justify_between()
             .child(text(job, 12., MUTED))
             .child(text(need, 12., MUTED));
+        let following = self.launch_mode == 2;
         let job_field = col()
             .gap(px(5.))
             .child(job_label)
             .child(input(&self.inputs.job, 32.));
+        let target_input = if following {
+            &self.inputs.follow
+        } else {
+            &self.inputs.place
+        };
         col()
             .gap(px(16.))
-            .child(field(target, input(&self.inputs.place, 32.)))
-            .child(job_field)
+            .child(field(target, input(target_input, 32.)))
+            .when(!following, |el| el.child(job_field))
             .child(field("Launch mode", mode))
     }
 

@@ -120,7 +120,7 @@ impl Dashboard {
 
     /// The IDs are captured now, so what is removed is what was confirmed.
     pub(in crate::ui) fn open_remove(&mut self, cx: &mut Context<Self>) {
-        let ids = self.view.selected.iter().copied().collect();
+        let ids = self.view.selected_in_order(&self.data);
         self.show(Kind::Remove(ids), cx);
     }
 
@@ -326,7 +326,27 @@ impl Dashboard {
         col()
             .gap(px(14.))
             .child(text(question, 12., INK))
+            .child(text(self.removal_list(ids, cx), 12., MUTED))
             .child(self.actions("Remove accounts", Tone::Danger, Self::remove_accounts, cx))
+    }
+
+    fn removal_list(&self, ids: &[Uuid], cx: &App) -> String {
+        const SHOWN: usize = 8;
+        let shown = self.view.visible(&self.data, &self.inputs.search.read(cx).value());
+        let hidden = ids.iter().filter(|id| !shown.contains(id)).count();
+        let names = ids.iter().filter_map(|id| self.data.account(*id));
+        let mut list = names
+            .take(SHOWN)
+            .map(|a| self.display_name(a))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if ids.len() > SHOWN {
+            list.push_str(&format!(" and {} more", ids.len() - SHOWN));
+        }
+        if hidden > 0 {
+            list.push_str(&format!(". {hidden} of these are hidden by the current filter."));
+        }
+        list
     }
 
     fn run_tool(&mut self, cx: &mut Context<Self>) {
@@ -346,6 +366,9 @@ impl Dashboard {
         let payload = json!({ "id": draft.id, "tool": TOOL_KEYS[draft.tool], "value": value });
         self.request("accountTool", payload, cx, move |this, result, cx| {
             let Some(modal) = this.modal.as_mut().filter(|m| m.serial == serial) else {
+                if let Err(message) = result {
+                    this.say(message, cx);
+                }
                 return;
             };
             match (result, &mut modal.kind) {
@@ -372,7 +395,11 @@ impl Dashboard {
             }
         };
         let tool = self.select_box(Menu::Tool, &TOOLS, draft.tool, 32., pick, cx);
-        let intro = "Actions run on the selected account. Roblox may require additional verification or reject unsupported operations.";
+        let name = self.data.account(draft.id).map(|a| self.display_name(a));
+        let intro = format!(
+            "Actions run on {}. Roblox may require additional verification or reject unsupported operations.",
+            name.unwrap_or_else(|| "this account".into())
+        );
         col()
             .gap(px(14.))
             .child(text(intro, 12., MUTED))

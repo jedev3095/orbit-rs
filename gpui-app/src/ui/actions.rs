@@ -5,7 +5,7 @@ const MODES: [&str; 3] = ["game", "private", "follow"];
 
 impl Dashboard {
     fn selected_ids(&self) -> Vec<Uuid> {
-        self.view.selected.iter().copied().collect()
+        self.view.selected_in_order(&self.data)
     }
 
     fn launch_payload(&self, cx: &App) -> Result<Value, &'static str> {
@@ -14,7 +14,12 @@ impl Dashboard {
             return Err("Select at least one account to launch.");
         }
         let mode = MODES[self.launch_mode];
-        let target = self.inputs.place.read(cx).value();
+        let field = if mode == "follow" {
+            &self.inputs.follow
+        } else {
+            &self.inputs.place
+        };
+        let target = field.read(cx).value();
         let target = target.trim().parse::<i64>().ok().filter(|n| *n > 0);
         let target = target.ok_or("Enter a valid numeric ID.")?;
         let job = self.inputs.job.read(cx).value().trim().to_owned();

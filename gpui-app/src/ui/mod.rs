@@ -54,6 +54,8 @@ enum Menu {
 struct Inputs {
     search: Entity<InputState>,
     place: Entity<InputState>,
+    /// Separate from `place`, so a place ID is never followed as a user.
+    follow: Entity<InputState>,
     job: Entity<InputState>,
     place_query: Entity<InputState>,
     port: Entity<InputState>,
@@ -88,6 +90,7 @@ impl Inputs {
         Self {
             search: line("Search accounts"),
             place: line("e.g. 4924922222"),
+            follow: line("e.g. 156"),
             job: line("Find a specific server"),
             place_query: line("Search experiences, e.g. Natural Disaster Survival"),
             port: line(""),
@@ -111,8 +114,11 @@ pub struct Dashboard {
     places: PlaceSearch,
     launch_mode: usize,
     menu: Option<Menu>,
+    /// The menu the current mouse press closed, so its trigger does not reopen it.
+    menu_closed: Option<Menu>,
     modal: Option<Modal>,
     next_modal: u64,
+    focused_modal: u64,
     pending: HashMap<u64, Pending>,
     windows: windows::Windows,
     table: table_scroll::TableScroll,
@@ -165,7 +171,9 @@ impl Dashboard {
             places: PlaceSearch::default(),
             launch_mode: 0,
             menu: None,
+            menu_closed: None,
             modal: None,
+            focused_modal: 0,
             next_modal: 0,
             pending: HashMap::new(),
             windows: windows::Windows::default(),
@@ -253,7 +261,7 @@ impl Dashboard {
     }
 
     fn say(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.toast = Some(message.into());
+        self.toast = Some(self.masked(&message.into()).into());
         self.toast_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TOAST_TIME).await;
             let _ = this.update(cx, |this, cx| {
@@ -358,7 +366,7 @@ impl Dashboard {
         cx: &mut Context<Self>,
     ) -> Div {
         let button = row()
-            .id(options[0])
+            .id(("select", menu as usize))
             .h(px(height))
             .w_full()
             .px(px(9.))
@@ -371,12 +379,14 @@ impl Dashboard {
             .child(text(options[current], 12., INK))
             .child(icon("chevron", 13., INK))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.menu = (this.menu != Some(menu)).then_some(menu);
+                let closed = this.menu_closed.take() == Some(menu);
+                this.menu = (!closed && this.menu != Some(menu)).then_some(menu);
                 cx.notify();
             }));
         div()
             .relative()
             .w_full()
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.menu_closed = None))
             .child(button)
             .when(self.menu == Some(menu), |el| {
                 el.child(deferred(self.options_list(options, height, pick, cx)).with_priority(1))
@@ -393,7 +403,7 @@ impl Dashboard {
         let tint = self.accent().tint;
         let items = options.iter().enumerate().map(|(i, label)| {
             row()
-                .id(*label)
+                .id(("option", i))
                 .h(px(28.))
                 .px(px(7.))
                 .rounded(px(3.))
@@ -418,6 +428,7 @@ impl Dashboard {
             .bg(rgb(CONTROL))
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.menu_closed = this.menu;
                 this.menu = None;
                 cx.notify();
             }))
@@ -452,6 +463,7 @@ impl Dashboard {
 
 impl Render for Dashboard {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.focus_modal(w, cx);
         col()
             .relative()
             .size_full()

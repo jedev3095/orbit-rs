@@ -1,5 +1,6 @@
 //! Local password manager window.
 use super::*;
+use std::collections::HashMap;
 use gpui_component::input::{InputEvent, InputState};
 use serde::Deserialize;
 use serde_json::json;
@@ -50,6 +51,10 @@ pub(super) struct Passwords {
     selected: Option<String>,
     editing: Option<String>,
     dialog: Option<Dialog>,
+    /// Which dialog is open, and which one sent each request still running.
+    serial: u64,
+    sent: HashMap<String, u64>,
+    focused: u64,
     error: String,
     toast: Toast,
     _listener: Task<()>,
@@ -105,6 +110,9 @@ impl Passwords {
             selected: None,
             editing: None,
             dialog: None,
+            serial: 0,
+            sent: HashMap::new(),
+            focused: 0,
             error: String::new(),
             toast: Toast::default(),
         };
@@ -122,16 +130,21 @@ impl Passwords {
             .say(message, |this: &mut Self| &mut this.toast, cx);
     }
 
-    fn send(&mut self, action: &'static str, payload: Value, cx: &mut Context<Self>) {
+    /// Returns whether the request was accepted.
+    fn send(&mut self, action: &'static str, payload: Value, cx: &mut Context<Self>) -> bool {
         self.error.clear();
-        if let Err(message) = self.port.call(action, payload) {
-            self.say(message, cx);
+        match self.port.call(action, payload) {
+            Ok(_) => true,
+            Err(message) => {
+                self.say(message, cx);
+                false
+            }
         }
     }
 
     fn failed(&mut self, action: &str, message: String, cx: &mut Context<Self>) {
         let in_dialog = matches!(action, "save" | "export" | "restore");
-        if in_dialog && self.dialog.is_some() {
+        if in_dialog && self.dialog.is_some() && self.sent.get(action) == Some(&self.serial) {
             self.error = message;
         } else {
             self.say(message, cx);
@@ -142,9 +155,9 @@ impl Passwords {
         match action {
             "list" => return self.listed(data, cx),
             "get" => return self.edit_loaded(&data, w, cx),
-            "save" | "export" => self.dialog = None,
+            "save" | "export" => self.close_sent(action),
             "restore" => {
-                self.dialog = None;
+                self.close_sent(action);
                 if let Some(added) = data["added"].as_u64() {
                     self.say(format!("Restored {added} logins."), cx);
                 }
@@ -162,6 +175,13 @@ impl Passwords {
         self.reload();
     }
 
+    /// A late reply must not close a dialog opened since.
+    fn close_sent(&mut self, action: &str) {
+        if self.sent.get(action) == Some(&self.serial) {
+            self.dialog = None;
+        }
+    }
+
     fn listed(&mut self, data: Value, cx: &mut Context<Self>) {
         let Ok(listing) = serde_json::from_value::<Listing>(data) else {
             return self.say("The saved logins could not be read.", cx);
@@ -177,15 +197,22 @@ impl Passwords {
             .or(listing.matched);
     }
 
+    /// The selection, if the search has not hidden it.
     fn need_selection(&mut self, cx: &mut Context<Self>) -> Option<String> {
-        if self.selected.is_none() {
+        let shown = self.visible(cx);
+        let selected = self
+            .selected
+            .clone()
+            .filter(|id| shown.iter().any(|e| e.id == *id));
+        if selected.is_none() {
             self.say("Select a saved login first.", cx);
         }
-        self.selected.clone()
+        selected
     }
 
     fn show(&mut self, dialog: Option<Dialog>, cx: &mut Context<Self>) {
         self.dialog = dialog;
+        self.serial += 1;
         self.error.clear();
         cx.notify();
     }
@@ -194,8 +221,12 @@ impl Passwords {
         let Some(id) = self.need_selection(cx) else {
             return;
         };
-        self.editing = Some(id.clone());
-        self.send("get", json!({ "id": id }), cx);
+        // Only once accepted: a refused second request must not retarget the first.
+        self.error.clear();
+        match self.port.call("get", json!({ "id": id })) {
+            Ok(_) => self.editing = Some(id),
+            Err(message) => self.say(message, cx),
+        }
     }
 
     fn edit_loaded(&mut self, data: &Value, w: &mut Window, cx: &mut Context<Self>) {
@@ -259,7 +290,9 @@ impl Passwords {
         if matches!(action, "delete" | "recover") {
             self.dialog = None;
         }
-        self.send(action, payload, cx);
+        if self.send(action, payload, cx) {
+            self.sent.insert(action.to_owned(), self.serial);
+        }
         cx.notify();
     }
 
@@ -300,7 +333,9 @@ impl Passwords {
 
     fn file_buttons(&self, cx: &mut Context<Self>) -> Div {
         let csv = button("pm-csv", "Import CSV", Some("download"), Tone::Plain)
-            .on_click(cx.listener(|this, _, _, cx| this.send("importCsv", json!({}), cx)));
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.send("importCsv", json!({}), cx);
+            }));
         let export = button("pm-export", "Encrypted export", None, Tone::Plain).on_click(
             cx.listener(|this, _, w, cx| {
                 let dialog =
@@ -410,8 +445,13 @@ impl Passwords {
                 let body = body.child(field("Export password", input(password, 32.)));
                 ("Unlock password export", "Choose file", body)
             }
-            Dialog::Delete(_) => {
-                let warning = "Remove this saved password? Its Roblox session and historical encrypted backups will remain.";
+            Dialog::Delete(id) => {
+                let entry = self.entries.iter().find(|e| e.id == *id);
+                let name = entry.map(|e| format!("{} ({})", e.name, e.username));
+                let warning = format!(
+                    "Remove the saved password for {}? Its Roblox session and historical encrypted backups will remain.",
+                    name.unwrap_or_else(|| "this login".into())
+                );
                 (
                     "Delete saved login?",
                     "Delete",
@@ -426,6 +466,24 @@ impl Passwords {
                     body.child(text(warning, 12., INK)),
                 )
             }
+        }
+    }
+
+    /// Keeps typing and pasting inside a newly opened dialog.
+    fn focus_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.focused == self.serial {
+            return;
+        }
+        self.focused = self.serial;
+        let input = match &self.dialog {
+            Some(Dialog::Login(form)) => Some(form.name.clone()),
+            Some(Dialog::Export(password, _) | Dialog::Restore(password)) => Some(password.clone()),
+            Some(_) => None,
+            None => return,
+        };
+        match input {
+            Some(input) => input.update(cx, |state, cx| state.focus(w, cx)),
+            None => w.blur(cx),
         }
     }
 
@@ -463,7 +521,8 @@ impl Passwords {
 }
 
 impl Render for Passwords {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.focus_dialog(w, cx);
         page_root()
             .child(self.toolbar(cx))
             .child(self.file_buttons(cx))

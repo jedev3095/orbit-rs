@@ -9,6 +9,12 @@ pub(super) struct Passwords {
 }
 
 impl Passwords {
+    pub(super) fn first(&self) -> Entity<InputState> {
+        self.password.clone()
+    }
+}
+
+impl Passwords {
     fn new(w: &mut Window, cx: &mut App) -> Self {
         Self {
             password: secret_input(w, cx),
@@ -161,7 +167,7 @@ impl Dashboard {
         };
         let serial = *serial;
         let payload = json!({ "placeId": servers.place, "cursor": servers.cursor });
-        self.request("servers", payload, cx, move |this, result, cx| {
+        let sent = self.request("servers", payload, cx, move |this, result, cx| {
             let Some(modal) = this.modal.as_mut().filter(|m| m.serial == serial) else {
                 return;
             };
@@ -170,12 +176,25 @@ impl Dashboard {
                     servers.rows.extend(server_rows(&value));
                     servers.cursor = value["nextPageCursor"].as_str().unwrap_or("").to_owned();
                     servers.loaded = true;
+                    modal.error.clear();
                 }
-                (Err(message), _) => modal.error = message,
+                (Err(message), Kind::Servers(servers)) => {
+                    servers.loaded = true;
+                    modal.error = message;
+                }
                 _ => {}
             }
             cx.notify();
         });
+        if let Some(modal) = self.modal.as_mut().filter(|_| !sent) {
+            // A refused "More servers" only needs the toast.
+            if let Kind::Servers(servers) = &mut modal.kind
+                && !servers.loaded
+            {
+                servers.loaded = true;
+                modal.error = "A server list is still loading. Reopen this in a moment.".into();
+            }
+        }
     }
 
     pub(super) fn import_body(&self, password: &Entity<InputState>, cx: &mut Context<Self>) -> Div {
@@ -275,7 +294,7 @@ impl Dashboard {
             .collect();
         let status = if !servers.loaded {
             Some("Loading servers…")
-        } else if servers.rows.is_empty() {
+        } else if servers.rows.is_empty() && self.modal.as_ref().is_some_and(|m| m.error.is_empty()) {
             Some("No public servers with free slots.")
         } else {
             None

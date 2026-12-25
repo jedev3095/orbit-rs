@@ -69,7 +69,8 @@ impl Dashboard {
             );
             row()
                 .justify_between()
-                .child(text(name, 12., INK))
+                .gap(px(8.))
+                .child(text(name, 12., INK).flex_1().min_w_0().truncate())
                 .child(manage)
         });
         col()
